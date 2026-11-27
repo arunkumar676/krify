@@ -1,172 +1,262 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Krify</title>
+  <script src="theme-init.js"></script>
   <link rel="stylesheet" href="sidepanel.css" />
 </head>
 <body>
-  <header>
-    <h1>Krify</h1>
-    <span class="spacer"></span>
-    <span id="status" class="status off">● Not connected</span>
-    <button id="reportBtn" class="small" title="Every AI request of your latest task: what was sent, what came back, tokens">📊 Report</button>
-    <button id="historyBtn" class="small" title="Past tasks">🕘 History</button>
-  </header>
+  <!-- Icons (line style, 24×24). Used as <svg class="ic"><use href="#i-name"/></svg>. -->
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-chart" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></symbol>
+  </svg>
 
-  <section id="historyView" class="history" hidden>
-    <div class="row">
-      <strong>🕘 History</strong>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">K</span>
+        <h1>Krify</h1>
+      </div>
+      <span id="status" class="status off" role="status"><i class="dot"></i><span id="statusText">Offline</span></span>
       <span class="spacer"></span>
-      <button id="clearHistoryBtn" class="small">Clear all</button>
-      <button id="closeHistoryBtn" class="small">✕ Close</button>
-    </div>
-    <div id="clearConfirm" class="row confirm-clear" hidden>
-      Delete all history?
-      <span class="spacer"></span>
-      <button id="clearYesBtn" class="small">Yes, delete</button>
-      <button id="clearNoBtn" class="small">No</button>
-    </div>
-    <ul id="historyList" class="history-list"></ul>
-  </section>
+      <button id="reportBtn" class="ghost" title="Every AI request of your latest task: what was sent, what came back, tokens">
+        <svg class="ic"><use href="#i-chart"/></svg><span class="label">Report</span>
+      </button>
+      <button id="historyBtn" class="ghost" title="Past tasks">
+        <svg class="ic"><use href="#i-clock"/></svg><span class="label">History</span>
+      </button>
+      <span class="vr" aria-hidden="true"></span>
+      <button id="themeBtn" class="icon-btn" title="Switch to light theme" aria-label="Switch theme">
+        <svg class="ic"><use href="#i-sun"/></svg>
+      </button>
+    </header>
 
-  <section id="reportView" class="report" hidden>
-    <div class="row">
-      <strong id="reportTitle">📊 LLM report</strong>
-      <span class="spacer"></span>
-      <button id="reportMdBtn" class="small" title="Download as Markdown">⬇ .md</button>
-      <button id="reportJsonBtn" class="small" title="Download as JSON">⬇ .json</button>
-      <button id="reportClearBtn" class="small" title="Delete the recorded AI requests (History stays)">🗑 Clear</button>
-      <button id="closeReportBtn" class="small">✕ Close</button>
+    <div id="offlineBar" class="offline" role="alert">
+      <span id="offlineText">Not connected – start the server</span>
     </div>
-    <div id="reportClearConfirm" class="row confirm-clear" hidden>
-      Delete all recorded LLM calls? History stays.
-      <span class="spacer"></span>
-      <button id="reportClearYesBtn" class="small">Yes, delete</button>
-      <button id="reportClearNoBtn" class="small">No</button>
-    </div>
-    <div id="reportBody" class="report-body"></div>
-  </section>
 
-  <div id="log" class="log">
-    <div class="hint">Tell me what to do, e.g. <em>"search google for wireless mouse"</em></div>
-  </div>
+    <main class="stage">
+      <section id="historyView" class="view history" hidden>
+        <div class="row view-head">
+          <strong>History</strong>
+          <span class="spacer"></span>
+          <button id="clearHistoryBtn" class="small">Clear all</button>
+          <button id="closeHistoryBtn" class="icon-btn" title="Close" aria-label="Close history"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="clearConfirm" class="row confirm-clear" hidden>
+          Delete all history?
+          <span class="spacer"></span>
+          <button id="clearYesBtn" class="small">Yes, delete</button>
+          <button id="clearNoBtn" class="small">No</button>
+        </div>
+        <ul id="historyList" class="history-list"></ul>
+      </section>
 
-  <div class="composer">
-    <div class="model-row" title="If this model hits its free limit, Krify switches to another automatically">
-      🧠 Model
-      <div class="model-picker">
-        <button type="button" id="modelButton" class="model-button" aria-haspopup="listbox">
-          <span class="model-name">(connect to the server)</span>
-          <span class="model-status"></span>
-          <span class="model-arrow">▾</span>
-        </button>
-        <ul id="modelList" class="model-list" role="listbox" hidden></ul>
+      <section id="reportView" class="view report" hidden>
+        <div class="row view-head">
+          <strong id="reportTitle">LLM report</strong>
+          <span class="spacer"></span>
+          <button id="reportMdBtn" class="small" title="Download as Markdown">⬇ .md</button>
+          <button id="reportJsonBtn" class="small" title="Download as JSON">⬇ .json</button>
+          <button id="reportClearBtn" class="small" title="Delete the recorded AI requests (History stays)">🗑 Clear</button>
+          <button id="closeReportBtn" class="icon-btn" title="Close" aria-label="Close report"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="reportClearConfirm" class="row confirm-clear" hidden>
+          Delete all recorded LLM calls? History stays.
+          <span class="spacer"></span>
+          <button id="reportClearYesBtn" class="small">Yes, delete</button>
+          <button id="reportClearNoBtn" class="small">No</button>
+        </div>
+        <div id="reportBody" class="report-body"></div>
+      </section>
+
+      <section id="serverView" class="view server" hidden>
+        <div class="row view-head">
+          <strong>Server</strong>
+          <span class="spacer"></span>
+          <button class="icon-btn" data-close title="Close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="view-body">
+          <p class="hint">Where the Krify server runs. Default: the office server 10.10.2.125. Type 127.0.0.1 to
+            use a server on your own PC, or another PC's address. Leave empty to go back to the default.</p>
+          <div class="fields">
+            <label>Server address <input id="serverInput" type="text" placeholder="10.10.2.125 (default)" /></label>
+            <button id="serverSave" class="small">Save</button>
+          </div>
+          <p id="serverNote" class="hint"></p>
+        </div>
+      </section>
+
+      <section id="loginsView" class="view logins" hidden>
+        <div class="row view-head">
+          <strong>Saved logins</strong>
+          <span class="spacer"></span>
+          <button class="icon-btn" data-close title="Close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="view-body">
+          <p class="hint">For sites that need you to sign in. Saved only in this browser and typed into the page by Krify
+            itself: the username and password are <strong>never sent to the Krify server or an AI</strong> (they only learn
+            that a login exists for the site). Not encrypted on disk – save only accounts you'd let your browser remember.
+            Never type a password into the task box.</p>
+          <ul id="loginList" class="login-list"></ul>
+          <div class="fields">
+            <label>Site <input id="loginSite" type="text" placeholder="members.example.com" autocomplete="off" /></label>
+            <button id="loginUseSite" class="small" type="button" title="Fill in the site of the tab you're looking at">This tab's site</button>
+            <label>Username / email <input id="loginUser" type="text" autocomplete="off" /></label>
+            <label>Password <input id="loginPass" type="password" autocomplete="new-password" /></label>
+            <button id="loginSave" class="small" type="button">Save login</button>
+          </div>
+          <p id="loginNote" class="hint"></p>
+        </div>
+      </section>
+
+      <section id="toolsView" class="view tools" hidden>
+        <div class="row view-head">
+          <strong>Test buttons</strong>
+          <span class="spacer"></span>
+          <button class="icon-btn" data-close title="Close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="view-body">
+          <h2>See the page</h2>
+          <div class="buttons">
+            <button data-op="get_page_info">Page info</button>
+            <button data-op="get_elements">Elements</button>
+            <button data-op="read_text">Read text</button>
+            <button id="aiViewBtn" title="Exactly what the AI gets as the page each step (rendered by the server)">AI view</button>
+          </div>
+
+          <h2>Do something</h2>
+          <div class="fields">
+            <label class="narrow">Element # <input id="elementInput" type="number" min="1" placeholder="7" /></label>
+            <label>Text <input id="textInput" type="text" placeholder="text, option or URL" /></label>
+          </div>
+          <div class="buttons">
+            <button data-op="click">Click</button>
+            <button data-op="hover">Hover</button>
+            <button data-op="type">Type</button>
+            <button data-op="press_key" data-key="Enter">Press Enter</button>
+            <button data-op="press_key" data-key="Escape">Press Esc</button>
+            <button data-op="select_option">Select option</button>
+            <button data-op="scroll" data-direction="up">Scroll up</button>
+            <button data-op="scroll" data-direction="down">Scroll down</button>
+          </div>
+
+          <h2>Navigate</h2>
+          <div class="buttons">
+            <button data-op="open_url">Open URL (from Text)</button>
+            <button data-op="go_back">Back</button>
+            <button data-op="reload">Reload</button>
+            <button data-op="wait" data-seconds="2">Wait 2s</button>
+          </div>
+
+          <div class="output-tools">
+            <input id="outputSearch" type="search" placeholder="Search text or element, e.g. Sudha or [24]" />
+            <span id="outputCount" class="hint"></span>
+            <button id="outputPrev" class="small" title="Previous match">↑</button>
+            <button id="outputNext" class="small" title="Next match (Enter)">↓</button>
+            <button id="outputCopy" class="small" title="Copy all of it">📋 Copy</button>
+          </div>
+          <pre id="output">Results of manual tests show here.</pre>
+        </div>
+      </section>
+
+      <div id="log" class="log" role="log" aria-live="polite">
+        <div class="hint"><span class="hint-icon"><svg class="ic"><use href="#i-sparkles"/></svg></span><span>Tell me what to do, e.g. <em>“search google for wireless mouse”</em></span></div>
+      </div>
+    </main>
+
+    <div class="composer">
+      <div class="pickers">
+        <div class="model-picker" title="If this model hits its free limit, Krify switches to another automatically">
+          <button type="button" id="modelButton" class="model-button" aria-haspopup="listbox">
+            <svg class="ic"><use href="#i-cpu"/></svg>
+            <span class="model-name">(connect to the server)</span>
+            <span class="model-status"></span>
+            <svg class="ic model-arrow"><use href="#i-chevron"/></svg>
+          </button>
+          <ul id="modelList" class="model-list" role="listbox" hidden></ul>
+        </div>
+        <div class="location" title="Krify uses sites and prices for this country">
+          <label class="select-wrap">
+            <svg class="ic"><use href="#i-pin"/></svg>
+            <select id="countrySelect" aria-label="Country"></select>
+            <svg class="ic chev"><use href="#i-chevron"/></svg>
+          </label>
+          <button type="button" id="gpsBtn" class="icon-btn boxed" aria-label="Use exact location"
+                  title="Use exact location: asks for location permission; your city helps with &quot;near me&quot; tasks">
+            <svg class="ic"><use href="#i-locate"/></svg>
+          </button>
+          <span id="placeLabel" class="place" hidden>
+            <svg class="ic"><use href="#i-pin"/></svg>
+            <span id="placeText"></span>
+            <button type="button" id="forgetPlaceBtn" class="icon-btn" title="Forget exact location" aria-label="Forget exact location">
+              <svg class="ic"><use href="#i-x"/></svg>
+            </button>
+          </span>
+        </div>
+      </div>
+
+      <div class="input-card">
+        <textarea id="taskInput" rows="2" placeholder="Ask Krify or describe a task..."></textarea>
+        <div class="input-actions">
+          <button id="newBtn" class="chip" title="Forget this chat and start fresh">
+            <svg class="ic"><use href="#i-edit"/></svg><span class="label">New</span>
+          </button>
+          <div class="modes">
+            <button id="modesBtn" class="chip boxed" aria-haspopup="true" aria-expanded="false" title="Switches that change how Krify works">
+              <svg class="ic"><use href="#i-sliders"/></svg><span class="label">Modes</span><span id="modesCount" class="count">2/4</span>
+            </button>
+            <span id="modeDots" class="mode-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <div id="modesMenu" class="modes-menu" hidden>
+              <label class="mode">
+                <span class="mode-text"><b>Show animations</b><small>Krify's cursor, typing and a glowing border on the page while it works</small></span>
+                <input id="cursorToggle" class="toggle" type="checkbox" checked />
+              </label>
+              <label class="mode">
+                <span class="mode-text"><b>Dev mode</b><small>Show which tools were used and what they found, under the final answer</small></span>
+                <input id="devModeToggle" class="toggle" type="checkbox" />
+              </label>
+              <label class="mode">
+                <span class="mode-text"><b>Unrestricted</b><small>Send the FULL page data instead of the token-saving caps. Uses a lot more tokens; best with a high-context model</small></span>
+                <input id="unrestrictedToggle" class="toggle" type="checkbox" />
+              </label>
+              <label class="mode">
+                <span class="mode-text"><b>Same tab</b><small>Links that would open a new tab open in this tab instead (pop-up windows such as sign-in or payment pages still open separately)</small></span>
+                <input id="sameTabToggle" class="toggle" type="checkbox" checked />
+              </label>
+            </div>
+          </div>
+          <span class="spacer"></span>
+          <button id="stopBtn" class="stop" hidden><svg class="ic fill"><use href="#i-stop"/></svg>Stop</button>
+          <button id="startBtn" class="start"><svg class="ic fill"><use href="#i-play"/></svg>Start</button>
+        </div>
       </div>
     </div>
-    <div class="location-row" title="Krify uses sites and prices for this country">
-      📍 Location
-      <select id="countrySelect"></select>
-      <button type="button" id="gpsBtn" class="small"
-              title="Asks for location permission; your city helps with &quot;near me&quot; tasks">Use exact location</button>
-      <span id="placeLabel" class="place" hidden>
-        <span id="placeText"></span>
-        <button type="button" id="forgetPlaceBtn" class="small" title="Forget exact location">✕</button>
-      </span>
-    </div>
-    <textarea id="taskInput" rows="2" placeholder="What should I do?"></textarea>
-    <div class="row">
-      <button id="newBtn" class="small" title="Forget this chat">New chat</button>
-      <label class="switch" title="Show Krify's cursor, typing and a glowing border on the page while it works">
-        <input id="cursorToggle" type="checkbox" checked /> ✨ Show animations
-      </label>
-      <label class="switch" title="Show which tools were used and what they found, under the final answer">
-        <input id="devModeToggle" type="checkbox" /> 🔍 Dev mode
-      </label>
-      <label class="switch" title="Send the FULL page data instead of the token-saving caps (more elements, uncut text) – uses a lot more tokens, best with a high-context model">
-        <input id="unrestrictedToggle" type="checkbox" /> 🔓 Unrestricted
-      </label>
-      <label class="switch" title="Links that would open a new tab open in this tab instead (pop-up windows such as Google sign-in or payment pages still open separately)">
-        <input id="sameTabToggle" type="checkbox" checked /> ↪️ Same tab
-      </label>
-      <span class="spacer"></span>
-      <button id="stopBtn" class="stop" hidden>■ Stop</button>
-      <button id="startBtn" class="start">▶ Start</button>
-    </div>
+
+    <nav class="dock" aria-label="More">
+      <button type="button" id="dockServer" class="dock-btn" data-view="serverView" aria-pressed="false"><i class="dot"></i>Server</button>
+      <button type="button" class="dock-btn" data-view="loginsView" aria-pressed="false"><svg class="ic"><use href="#i-key"/></svg>Saved logins</button>
+      <button type="button" class="dock-btn" data-view="toolsView" aria-pressed="false"><svg class="ic"><use href="#i-terminal"/></svg>Test buttons</button>
+    </nav>
   </div>
-
-  <details class="manual server">
-    <summary>Server</summary>
-    <p class="hint">Where the Krify server runs. Default: the office server 10.10.2.125. Type 127.0.0.1 to
-      use a server on your own PC, or another PC's address. Leave empty to go back to the default.</p>
-    <div class="fields">
-      <label>Server address <input id="serverInput" type="text" placeholder="10.10.2.125 (default)" /></label>
-      <button id="serverSave" class="small">Save</button>
-    </div>
-    <p id="serverNote" class="hint"></p>
-  </details>
-
-  <details id="loginsBox" class="manual logins">
-    <summary>🔑 Saved logins</summary>
-    <p class="hint">For sites that need you to sign in. Saved only in this browser and typed into the page by Krify
-      itself: the username and password are <strong>never sent to the Krify server or an AI</strong> (they only learn
-      that a login exists for the site). Not encrypted on disk – save only accounts you'd let your browser remember.
-      Never type a password into the task box.</p>
-    <ul id="loginList" class="login-list"></ul>
-    <div class="fields">
-      <label>Site <input id="loginSite" type="text" placeholder="members.example.com" autocomplete="off" /></label>
-      <button id="loginUseSite" class="small" type="button" title="Fill in the site of the tab you're looking at">This tab's site</button>
-      <label>Username / email <input id="loginUser" type="text" autocomplete="off" /></label>
-      <label>Password <input id="loginPass" type="password" autocomplete="new-password" /></label>
-      <button id="loginSave" class="small" type="button">Save login</button>
-    </div>
-    <p id="loginNote" class="hint"></p>
-  </details>
-
-  <details class="manual">
-    <summary>Manual test buttons</summary>
-
-    <h2>See the page</h2>
-    <div class="buttons">
-      <button data-op="get_page_info">Page info</button>
-      <button data-op="get_elements">Elements</button>
-      <button data-op="read_text">Read text</button>
-      <button id="aiViewBtn" title="Exactly what the AI gets as the page each step (rendered by the server)">AI view</button>
-    </div>
-
-    <h2>Do something</h2>
-    <div class="fields">
-      <label>Element # <input id="elementInput" type="number" min="1" placeholder="7" /></label>
-      <label>Text <input id="textInput" type="text" placeholder="text, option or URL" /></label>
-    </div>
-    <div class="buttons">
-      <button data-op="click">Click</button>
-      <button data-op="hover">Hover</button>
-      <button data-op="type">Type</button>
-      <button data-op="press_key" data-key="Enter">Press Enter</button>
-      <button data-op="press_key" data-key="Escape">Press Esc</button>
-      <button data-op="select_option">Select option</button>
-      <button data-op="scroll" data-direction="up">Scroll up</button>
-      <button data-op="scroll" data-direction="down">Scroll down</button>
-    </div>
-
-    <h2>Navigate</h2>
-    <div class="buttons">
-      <button data-op="open_url">Open URL (from Text)</button>
-      <button data-op="go_back">Back</button>
-      <button data-op="reload">Reload</button>
-      <button data-op="wait" data-seconds="2">Wait 2s</button>
-    </div>
-
-    <div class="output-tools">
-      <input id="outputSearch" type="search" placeholder="Search text or element, e.g. Sudha or [24]" />
-      <span id="outputCount" class="hint"></span>
-      <button id="outputPrev" class="small" title="Previous match">↑</button>
-      <button id="outputNext" class="small" title="Next match (Enter)">↓</button>
-      <button id="outputCopy" class="small" title="Copy all of it">📋 Copy</button>
-    </div>
-    <pre id="output">Results of manual tests show here.</pre>
-  </details>
 
   <script type="module" src="sidepanel.js"></script>
 </body>

@@ -39,12 +39,15 @@ try {
   const fine = ["the password is wrong, reset it", "password is required on this form", "open the page and reset my password",
                 "change password for the demo site", "find the password policy page"];
   out.guard = [];
+  out.guardOpensLogins = true;
   for (const text of [...risky, ...fine]) {
     $("taskInput").value = text;
     $("startBtn").click();
     await wait(60);
     const sent = tasks().length > 0;
     out.guard.push({ text, sent });
+    // A text that was not sent switches to the Saved logins screen (a task that is sent goes back to the chat).
+    if (!sent) out.guardOpensLogins = out.guardOpensLogins && !$("loginsView").hidden;
     if (sent) { // a task that went through put the panel in "busy": reset for the next one
       window.__sent.length = 0;
       window.__ws.onmessage({ data: JSON.stringify({ type: "done", text: "ok" }) });
@@ -52,7 +55,6 @@ try {
     }
   }
   out.guardMessage = [...document.querySelectorAll(".entry.error")].map((e) => e.textContent).at(-1) || "";
-  out.guardOpensLogins = $("loginsBox").open;
 
   // A normal task carries the list of SITES with a saved login – never the username or the password.
   window.__sent.length = 0;

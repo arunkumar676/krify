@@ -72,28 +72,128 @@ function plainText(text) {
   return lead ? `${lead} ${items.join(", ")}` : items.join(", ");
 }
 
-function addEntry(kind, text) {
+// Icons live in a sprite at the top of sidepanel.html: <svg class="ic"><use href="#i-name"/></svg>.
+const icon = (name) => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+
+const emptyHint = (html) => `<div class="hint"><span class="hint-icon">${icon("sparkles")}</span><span>${html}</span></div>`;
+
+// ---------- screens: the chat, or one of History / Report / Server / Saved logins / Test buttons ----------
+
+const VIEW_IDS = ["log", "historyView", "reportView", "serverView", "loginsView", "toolsView"];
+let currentView = "log";
+
+function setView(id) {
+  currentView = id;
+  for (const viewId of VIEW_IDS) $(viewId).hidden = viewId !== id;
+  $("reportBtn").classList.toggle("active", id === "reportView");
+  $("historyBtn").classList.toggle("active", id === "historyView");
+  document.querySelectorAll(".dock-btn").forEach((btn) => btn.setAttribute("aria-pressed", String(btn.dataset.view === id)));
+  if (id === "log") logEl.scrollTop = logEl.scrollHeight; // a hidden list forgets where it was scrolled to
+}
+
+document.querySelectorAll(".dock-btn").forEach((btn) => {
+  btn.onclick = () => setView(currentView === btn.dataset.view ? "log" : btn.dataset.view);
+});
+document.querySelectorAll("[data-close]").forEach((btn) => (btn.onclick = () => setView("log")));
+
+// ---------- theme (dark by default, like the design; remembered in this browser) ----------
+
+const themeBtn = $("themeBtn");
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeBtn.innerHTML = icon(theme === "dark" ? "sun" : "moon");
+  themeBtn.title = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+}
+
+function savedTheme() {
+  try {
+    return localStorage.getItem("krify-theme") === "light" ? "light" : "dark";
+  } catch {
+    return "dark"; // storage can be blocked: the panel still works
+  }
+}
+
+applyTheme(savedTheme());
+themeBtn.onclick = () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  applyTheme(next);
+  try {
+    localStorage.setItem("krify-theme", next);
+  } catch { /* not remembered, still switched */ }
+};
+
+// ---------- chat ----------
+
+// A message is a bubble + its time; Krify's also have an avatar, whose badge says how the turn went
+// (ok = answered, ask = waiting for you, bad = stopped / failed). Steps stay plain lines (see addEntry).
+function post(box, who, badge = "") {
   logEl.querySelector(".hint")?.remove();
+  const row = document.createElement("div");
+  row.className = `msg ${who}`;
+  if (who === "agent") {
+    const avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.innerHTML = icon("sparkles");
+    if (badge) {
+      const mark = document.createElement("span");
+      mark.className = `badge ${badge}`;
+      if (badge === "ok") mark.innerHTML = icon("check");
+      else mark.textContent = badge === "ask" ? "?" : "!";
+      avatar.append(mark);
+    }
+    row.append(avatar);
+  }
+  const time = document.createElement("time");
+  time.className = "time";
+  time.textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const column = document.createElement("div");
+  column.className = "msg-col";
+  column.append(box, time);
+  row.append(column);
+  logEl.append(row);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+const BADGE = { done: "ok", ask: "ask", error: "bad", stopped: "bad" };
+
+function addEntry(kind, text) {
   const el = document.createElement("div");
   el.className = `entry ${kind}`;
   el.innerHTML = formatText(text);
+  if (kind === "user") return post(el, "user");
+  if (kind in BADGE) return post(el, "agent", BADGE[kind]);
+  logEl.querySelector(".hint")?.remove(); // steps and the difficulty estimate are plain lines
   logEl.append(el);
   logEl.scrollTop = logEl.scrollHeight;
 }
 
+let taskRunning = false;
+
+// The task box is never disabled, so the next message can be typed while Krify works. It is only *sent* once the
+// task has ended (start() refuses while one runs – the server would answer "Press Stop first" anyway).
+const IDLE_PLACEHOLDER = "Ask Krify or describe a task...";
+const BUSY_PLACEHOLDER = "Working… you can type your next task";
+
 function setBusy(busy) {
+  taskRunning = busy;
   startBtn.hidden = busy;
   stopBtn.hidden = !busy;
-  taskInput.disabled = busy;
+  taskInput.placeholder = busy ? BUSY_PLACEHOLDER : IDLE_PLACEHOLDER;
   setWorking(busy); // glowing border on the page while Krify works
 }
 
+// The pill in the header stays short; what to do about it is in the bar under it.
 function setConnected(on) {
   const host = new URL(serverUrl).hostname;
   const local = host === "127.0.0.1" || host === "localhost";
-  statusEl.textContent = on ? "● Connected" : local ? "● Not connected – start the server"
-    : `● Not connected – is the Krify server at ${host} running?`;
+  const why = local ? "Not connected – start the server" : `Not connected – is the Krify server at ${host} running?`;
+  $("statusText").textContent = on ? "Connected" : "Offline";
   statusEl.className = `status ${on ? "on" : "off"}`;
+  statusEl.title = on ? `Connected to ${host}` : why;
+  $("offlineText").textContent = why;
+  $("offlineBar").hidden = on;
+  $("dockServer").classList.toggle("on", on);
   startBtn.disabled = !on;
 }
 
@@ -178,12 +278,12 @@ async function connect() {
         addEntry("step", msg.text);
         break;
       case "done":
-        addEntry("done", `✅ ${SHOW_TOKENS ? msg.text : msg.text.replace(/\n· used [\d.]+k tokens.*$/, "")}`);
+        addEntry("done", SHOW_TOKENS ? msg.text : msg.text.replace(/\n· used [\d.]+k tokens.*$/, ""));
         setBusy(false);
         showMyTab();
         break;
       case "ask":
-        addEntry("ask", `❓ ${msg.text}`);
+        addEntry("ask", msg.text);
         setBusy(false);
         showMyTab();
         taskInput.focus();
@@ -197,11 +297,11 @@ async function connect() {
         logEl.querySelectorAll(".entry.plan-review .row, .entry.plan-review .plan-step-add").forEach((el) => el.remove());
         logEl.querySelectorAll(".entry.plan-review input").forEach((input) => (input.disabled = true));
         logEl.querySelectorAll(".entry.plan-review .plan-step-remove").forEach((btn) => btn.remove());
-        addEntry("stopped", "⛔ Stopped.");
+        addEntry("stopped", "Stopped.");
         setBusy(false);
         break;
       case "error":
-        addEntry("error", `⚠️ ${msg.text}`);
+        addEntry("error", msg.text);
         setBusy(false);
         showMyTab();
         break;
@@ -211,26 +311,25 @@ async function connect() {
 
 // Risky action: ask the user before Krify does it.
 function showConfirm(id, text) {
-  logEl.querySelector(".hint")?.remove();
+  setView("log"); // the question is in the chat, whatever screen is open
   const box = document.createElement("div");
   box.className = "entry confirm";
 
   const title = document.createElement("div");
-  title.innerHTML = `<strong>⚠️ Krify wants to:</strong>`;
+  title.innerHTML = `<strong>Krify wants to:</strong>`;
   const what = document.createElement("div");
   what.textContent = text;
   const buttons = document.createElement("div");
   buttons.className = "row";
   const allow = document.createElement("button");
   allow.className = "allow";
-  allow.textContent = "✅ Allow";
+  allow.textContent = "Allow";
   const block = document.createElement("button");
   block.className = "block";
-  block.textContent = "⛔ Block";
+  block.textContent = "Block";
   buttons.append(allow, block);
   box.append(title, what, buttons);
-  logEl.append(box);
-  logEl.scrollTop = logEl.scrollHeight;
+  post(box, "agent", "ask");
 
   const answer = (ok) => {
     send({ type: "confirm_result", id, allow: ok });
@@ -245,12 +344,12 @@ function showConfirm(id, text) {
 // Medium/large task: show the proposed plan (each step editable) and wait for
 // Approve / Update / Reject before Krify does anything on the page.
 function showPlanReview(id, steps) {
-  logEl.querySelector(".hint")?.remove();
+  setView("log");
   const box = document.createElement("div");
   box.className = "entry plan-review";
 
   const title = document.createElement("div");
-  title.innerHTML = `<strong>📋 Krify's plan – review before it starts:</strong>`;
+  title.innerHTML = `<strong>Krify's plan – review before it starts:</strong>`;
 
   const list = document.createElement("div");
   list.className = "plan-steps";
@@ -282,18 +381,17 @@ function showPlanReview(id, steps) {
   buttons.className = "row";
   const approve = document.createElement("button");
   approve.className = "allow";
-  approve.textContent = "✅ Approve";
+  approve.textContent = "Approve";
   const update = document.createElement("button");
   update.className = "update";
-  update.textContent = "✏️ Update";
+  update.textContent = "Update";
   const reject = document.createElement("button");
   reject.className = "block";
-  reject.textContent = "❌ Reject";
+  reject.textContent = "Reject";
   buttons.append(approve, update, reject);
 
   box.append(title, list, addBtn, buttons);
-  logEl.append(box);
-  logEl.scrollTop = logEl.scrollHeight;
+  post(box, "agent");
 
   const currentSteps = () =>
     [...list.querySelectorAll("input")].map((i) => i.value.trim()).filter(Boolean);
@@ -324,12 +422,12 @@ const PASSWORD_IN_TEXT = /\b(password|passwd|passcode|pwd)\b\s*(?:[:=]|\bis\b)\s
 
 async function start() {
   const text = taskInput.value.trim();
-  if (!text || startBtn.disabled) return;
+  if (!text || startBtn.disabled || taskRunning) return; // while a task runs, the typed text stays in the box
   if (PASSWORD_IN_TEXT.test(text)) {
     addEntry("error", "🔒 That looks like it contains a password, so it was NOT sent: what you type here goes to an AI " +
       "model and is kept in your history. Save the login under 🔑 Saved logins (Krify types it into the page itself and " +
       "the AI never sees it), or sign in on the page yourself and tell Krify to continue.");
-    $("loginsBox").open = true;
+    setView("loginsView");
     return;
   }
   taskInput.value = "";
@@ -337,6 +435,7 @@ async function start() {
 }
 
 async function sendTask(text) {
+  setView("log");
   addEntry("user", text);
   await beginTask(); // Krify works in the tab you're looking at
   setBusy(true);
@@ -349,7 +448,7 @@ async function sendTask(text) {
 async function showLoginAsk(text) {
   await showAgentTab(); // the tab to sign in on (works only while the task is still marked as working)
   setBusy(false);
-  logEl.querySelector(".hint")?.remove();
+  setView("log");
   const box = document.createElement("div");
   box.className = "entry ask login";
   const question = document.createElement("div");
@@ -363,8 +462,7 @@ async function showLoginAsk(text) {
     await sendTask("I've signed in – continue.");
   };
   box.append(question, go);
-  logEl.append(box);
-  logEl.scrollTop = logEl.scrollHeight;
+  post(box, "agent", "ask");
 }
 
 // ---------- model picker (list comes from the server, choice is remembered) ----------
@@ -416,10 +514,39 @@ modelButton.onclick = () => {
 };
 document.addEventListener("click", (e) => {
   if (!e.target.closest(".model-picker")) modelList.hidden = true;
+  if (!e.target.closest(".modes")) closeModes();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") modelList.hidden = true;
+  if (e.key === "Escape") {
+    modelList.hidden = true;
+    closeModes();
+  }
 });
+
+// ---------- Modes: the four switches (Show animations, Dev mode, Unrestricted, Same tab) ----------
+
+const modesBtn = $("modesBtn");
+const modesMenu = $("modesMenu");
+const MODE_SWITCHES = ["cursorToggle", "devModeToggle", "unrestrictedToggle", "sameTabToggle"];
+
+function closeModes() {
+  modesMenu.hidden = true;
+  modesBtn.setAttribute("aria-expanded", "false");
+}
+
+// "3/4" on the button and a lit dot for each switch that is on (the switches load their saved state a moment after start).
+function updateModes() {
+  const on = MODE_SWITCHES.map((id) => $(id).checked);
+  $("modesCount").textContent = `${on.filter(Boolean).length}/${on.length}`;
+  [...$("modeDots").children].forEach((dot, i) => dot.classList.toggle("on", on[i]));
+}
+
+modesBtn.onclick = () => {
+  modesMenu.hidden = !modesMenu.hidden;
+  modesBtn.setAttribute("aria-expanded", String(!modesMenu.hidden));
+};
+modesMenu.addEventListener("change", updateModes);
+updateModes();
 
 startBtn.onclick = start;
 stopBtn.onclick = () => send({ type: "stop" });
@@ -432,7 +559,8 @@ taskInput.addEventListener("keydown", (e) => {
 function newChat() {
   send({ type: "reset" });
   resetTabs();
-  logEl.innerHTML = '<div class="hint">New chat. What should I do?</div>';
+  setView("log");
+  logEl.innerHTML = emptyHint("New chat. What should I do?");
 }
 $("newBtn").onclick = newChat;
 
@@ -443,9 +571,7 @@ const historyList = $("historyList");
 const STATUS_ICON = { done: "✅", ask: "❓", stopped: "⛔", error: "⚠️", running: "⏳" };
 
 function openHistory(open) {
-  historyView.hidden = !open;
-  logEl.hidden = open;
-  if (open) reportView.hidden = true;
+  setView(open ? "historyView" : "log");
   $("clearConfirm").hidden = true;
   if (open) send({ type: "history" });
 }
@@ -541,9 +667,7 @@ const reportBody = $("reportBody");
 let lastReport = null; // { report, markdown } – what the download buttons save
 
 function openReport(open, taskId) {
-  reportView.hidden = !open;
-  logEl.hidden = open;
-  historyView.hidden = true;
+  setView(open ? "reportView" : "log");
   $("reportClearConfirm").hidden = true;
   if (!open) return;
   reportBody.textContent = "Loading…";
@@ -618,7 +742,7 @@ function showReport(msg) {
   lastReport = msg;
   const { task, totals: t, by_model, calls } = msg.report;
   if (msg.cleared != null) reportBody.append(el("div", `Cleared ${msg.cleared} recorded LLM call(s).`, "muted"));
-  $("reportTitle").textContent = `📊 LLM report – task ${task.id}`;
+  $("reportTitle").textContent = `LLM report – task ${task.id}`;
   const level = LEVEL[task.level];
   reportBody.append(el("div", `${STATUS_ICON[task.status] || "•"} ${task.text}${level ? ` · ${level.icon} ${level.name} (estimate)` : ""}`));
   const cards = el("div", null, "report-cards");
@@ -673,6 +797,7 @@ initLocation((text) => addEntry("step", text));
 const cursorToggle = $("cursorToggle");
 chrome.storage.local.get("showCursor").then(({ showCursor = true }) => {
   cursorToggle.checked = showCursor;
+  updateModes();
 });
 cursorToggle.addEventListener("change", () => {
   chrome.storage.local.set({ showCursor: cursorToggle.checked });
@@ -683,6 +808,7 @@ cursorToggle.addEventListener("change", () => {
 const devModeToggle = $("devModeToggle");
 chrome.storage.local.get("devMode").then(({ devMode = false }) => {
   devModeToggle.checked = devMode;
+  updateModes();
   send({ type: "dev_mode", on: devMode });
 });
 devModeToggle.addEventListener("change", () => {
@@ -696,6 +822,7 @@ devModeToggle.addEventListener("change", () => {
 const unrestrictedToggle = $("unrestrictedToggle");
 chrome.storage.local.get("unrestricted").then(({ unrestricted = false }) => {
   unrestrictedToggle.checked = unrestricted;
+  updateModes();
 });
 unrestrictedToggle.addEventListener("change", () => {
   chrome.storage.local.set({ unrestricted: unrestrictedToggle.checked });
@@ -706,6 +833,7 @@ unrestrictedToggle.addEventListener("change", () => {
 const sameTabToggle = $("sameTabToggle");
 chrome.storage.local.get("sameTab").then(({ sameTab = true }) => {
   sameTabToggle.checked = sameTab;
+  updateModes();
 });
 sameTabToggle.addEventListener("change", () => {
   chrome.storage.local.set({ sameTab: sameTabToggle.checked });
@@ -826,7 +954,7 @@ function showAiView(msg) {
     return;
   }
   const chars = msg.text.length;
-  const mode = unrestrictedToggle.checked ? "🔓 Unrestricted (whole page, full labels)" : "restricted (on-screen, short labels)";
+  const mode = unrestrictedToggle.checked ? "Unrestricted (whole page, full labels)" : "restricted (on-screen, short labels)";
   const size = SHOW_TOKENS ? `${chars} chars ≈ ${Math.round(chars / 4)} tokens` : `${chars} chars`;
   output.textContent = `${msg.text}\n\n— ${size} · ${mode}`;
   output.scrollTop = 0; // start at the top ([Page], [Form], …) – not the last line of a long view

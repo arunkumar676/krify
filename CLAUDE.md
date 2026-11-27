@@ -361,6 +361,21 @@ for a smaller `depth` or a narrower `ref` rather than silently truncating.
 in whatever tab is currently active, new tabs opened by Krify (or `target="_blank"` links followed
 from its tab) are added to the set, and `close_tab` refuses to close a tab Krify didn't open itself.
 
+### Side panel UI (`extension/sidepanel/`)
+
+`sidepanel.html` + `sidepanel.css` + `sidepanel.js` (no build step). Dark by default, light through the header's sun/moon
+button: `data-theme` on `<html>`, every colour a token at the top of the CSS, set before first paint by `theme-init.js`
+and remembered in `localStorage["krify-theme"]`. The middle of the panel shows one screen at a time – the chat (`#log`) or
+History / Report / Server / Saved logins / Test buttons – and only `setView(id)` switches it (the bottom dock and the
+header's Report / History buttons call it; so do the Allow/Block, plan-review and sign-in cards, so a question is never
+hidden behind another screen). Chat messages come from `post()` (bubble + time; Krify's get an avatar whose badge says
+ok / ask / bad); steps and the difficulty estimate stay plain timeline lines (`addEntry`). The four switches (Show
+animations, Dev mode, Unrestricted, Same tab) live in the **Modes** menu – ids and `chrome.storage.local` keys are
+unchanged. The task box is never disabled: while a task runs `start()` refuses to send and the typed text stays in it.
+Media queries at the end of the CSS drop labels, the mode dots and the status text as the panel narrows (no overflow from
+300 to 600 px). `backend/checks/login_js_check.py` runs the real panel in headless Chrome from `sidepanel.html`'s `<body>`
+– keep it a bare `<body>` tag, and keep the ids `checks/js/panel_test.js` uses.
+
 ### Signing in: login walls and saved logins (`guardrails/login.py`, `extension/tools/logins.js`)
 
 The rule everything here follows from: **a password never goes through the AI.** What is typed in the task box goes

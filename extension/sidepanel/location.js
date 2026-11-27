@@ -42,6 +42,7 @@ function show() {
   select.value = here.country;
   $("placeLabel").hidden = !here.place;
   $("placeText").textContent = here.place;
+  $("placeText").title = here.place; // the chip cuts a long name short
   $("gpsBtn").hidden = Boolean(here.place);
 }
 
