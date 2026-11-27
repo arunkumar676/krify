@@ -4,6 +4,8 @@ One small request (no tools, no page, no chat history) to a cheap model. It answ
   chat   – greetings, thanks, "who are you" …            → the cheap model's reply is the answer
   answer – timeless general knowledge / maths / writing  → the cheap model's reply is the answer
   task   – anything else (browser, page, live data, unsure) → the message goes to the agent, unchanged
+A task also comes back with its tool groups and a difficulty estimate ("level": easy / medium / tough),
+which the side panel shows. The estimate is a guess from the sentence alone (the gate never sees the page).
 
 Fail-open: any problem (no cheap model, it is cooling down, error, timeout, unreadable or oversized
 reply) means "task", so the gate can only save tokens, never swallow or delay a real task.
@@ -15,6 +17,7 @@ import logging
 import re
 
 from app.config import CHEAP_MODELS, MODELS, ROUTER, ROUTER_MODEL
+from app.context.followup import previous_for
 from app.llm import client
 from app.llm.client import ask_ai
 
@@ -25,12 +28,13 @@ MAX_REPLY = 1200  # characters: a longer reply is not small talk / a short answe
 TAIL_CHARS = 300  # how much of the previous gate exchange is shown, so "explain more" works
 
 KINDS = ("chat", "answer", "task")
+LEVELS = ("easy", "medium", "tough")  # the gate's difficulty estimate of a task, shown in the side panel
 
 GATE_PROMPT = """You are the front desk of Krify, a browser agent that opens sites, searches, reads pages, fills
 forms and works with Google Sheets in the user's own browser. Decide whether you can reply yourself or
 whether the browser agent must handle the message. Users may write casually. Always reply in English.
 Reply with ONLY this JSON, nothing else:
-{"kind": "chat" | "answer" | "task", "reply": "...", "groups": []}
+{"kind": "chat" | "answer" | "task", "reply": "...", "groups": [], "level": "easy" | "medium" | "tough"}
 
 - chat: greetings, thanks, goodbyes, "who are you", "what can you do" (answer from the description above).
   Reply briefly and warmly, in English.
@@ -49,7 +53,15 @@ For a task, "groups" lists the extra tool groups it will need (basic browsing is
 - mouse: hover menus, drag and drop, sliders, clicking on pictures or maps
 - look: looking at images, charts or the screen itself
 - lists: long lists or tables – count, search or go through many records
-- media: play, pause, change speed of, mute or jump in a video"""
+- media: play, pause, change speed of, mute or jump in a video
+For a task, "level" is your estimate of how much work it is for the browser agent (leave it out for chat and answer).
+Pick the highest level that matches:
+- tough: ANY of – two or more sites or tabs; a cart, checkout, order, payment or booking; a Google Sheet or Doc;
+  a long form (5+ fields); "every" / "all" / a whole list of items; or more than about 6 actions
+- medium: ANY of – sorting, filtering or comparing on one site; opening and reading a few results; a short form;
+  about 4-6 actions
+- easy: everything else – open a site, one search, read or look one thing up on the current page, about 1-3 actions
+Judge the work the agent has to do, not how risky it is."""
 
 
 def cheap_model():
@@ -97,17 +109,31 @@ def parse_groups(text):
     return {str(g).strip().lower() for g in groups} & set(GROUPS)
 
 
+def parse_level(text):
+    """The difficulty the gate gave ("easy" / "medium" / "tough"), or None when its reply has none or something
+    else. Separate from parse() on purpose: a missing or odd level can never change what happens to the message."""
+    match = re.search(r"\{.*\}", text or "", re.DOTALL)
+    try:
+        data = json.loads(match.group(0)) if match else None
+    except json.JSONDecodeError:
+        return None
+    level = data.get("level") if isinstance(data, dict) else None
+    level = level.strip().lower() if isinstance(level, str) else None
+    return level if level in LEVELS else None
+
+
 def tail_of(question, reply):
     """What the next gate call is shown about this exchange (kept short)."""
     return f"User: {question}\nYou: {reply}"[-TAIL_CHARS:]
 
 
 async def gate(text, last_task, tail, model, on_note=None):
-    """Return (kind, reply, tokens, groups). kind "task" (reply "") = hand the message to the agent; groups =
-    the extra tool groups it needs (None = unknown: send them all)."""
+    """Return (kind, reply, tokens, groups, level). kind "task" (reply "") = hand the message to the agent;
+    groups = the extra tool groups it needs (None = unknown: send them all); level = its difficulty estimate
+    (None = none given: nothing is shown)."""
     context = f"Message: {text}"
-    if last_task:
-        context += f"\nPrevious browser task: {last_task[:200]}"
+    if previous := previous_for(text, last_task):  # only for a follow-up: a new task must not inherit the old one's groups
+        context += f"\nPrevious browser task: {previous}"
     if tail:
         context += f"\nPrevious exchange with you:\n{tail}"
     messages = [{"role": "system", "content": GATE_PROMPT}, {"role": "user", "content": context}]
@@ -115,8 +141,9 @@ async def gate(text, last_task, tail, model, on_note=None):
         reply, _, tokens = await asyncio.wait_for(ask_ai(messages, None, model, on_note=on_note), GATE_TIMEOUT)
     except Exception as err:  # includes the timeout: the gate is optional
         log.warning("Gate skipped: %s", err or type(err).__name__)
-        return "task", "", 0, None
+        return "task", "", 0, None, None
     kind, answer = parse(reply.content)
     groups = parse_groups(reply.content)
-    log.info("Gate: %s %s", kind, sorted(groups) if groups is not None else "(all tools)")
-    return kind, answer, tokens, groups
+    level = parse_level(reply.content) if kind == "task" else None
+    log.info("Gate: %s %s %s", kind, sorted(groups) if groups is not None else "(all tools)", level or "(no level)")
+    return kind, answer, tokens, groups, level

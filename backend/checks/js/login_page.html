@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>login test page</title>
+<body></body>
+<!-- Run by checks/login_js_check.py in headless Chrome: the REAL extension/context/content.js, no extension needed. -->
+<script src="../../../extension/context/content.js"></script>
+<script>
+(async () => {
+  const USER = "member@example.com", PASS = "s3cret-pw";
+  const out = {};
+  const k = window.__krify;
+  const set = (html) => { document.body.innerHTML = html; window.sub = null; window.clicked = ""; };
+  const leaks = (value) => { const s = JSON.stringify(value); return s.includes(USER) || s.includes(PASS); };
+  const attempt = async (fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false, error: e.message }; } };
+  const texts = async () => (await k.getPageModel()).elements.map((e) => e.text);
+
+  // 1. A one-page sign-in, with a search box in the header and a "Create account" button next to "Log in".
+  set(`<header><input name="q" type="text" placeholder="Search"></header>
+       <h1>Member login</h1>
+       <form id="f" onsubmit="window.clicked='login'; return false;">
+         <label>Email <input name="u" type="email" autocomplete="username"></label>
+         <label>Password <input name="p" type="password" autocomplete="current-password"></label>
+         <button type="button" id="signup" onclick="window.clicked='signup'">Create account</button>
+         <button type="submit" id="go">Log in</button>
+       </form>`);
+  const one = await attempt(() => k.fillLogin(USER, PASS));
+  out.one = {
+    result: one, leaks_in_result: leaks(one),
+    user: f.u.value, pass: f.p.value, search: document.querySelector("[name=q]").value,
+    clicked: window.clicked,
+    marked: [...document.querySelectorAll("[data-krify-secret]")].map((e) => e.name),
+    seen_by_ai: await texts(),
+  };
+  out.one.leaks_in_page_view = leaks(out.one.seen_by_ai);
+
+  // 2. A two-step sign-in: only the username box is there, in a form that says "Sign in".
+  set(`<form id="f" onsubmit="window.clicked='next'; return false;"><h2>Sign in</h2>
+       <input name="email" type="email" placeholder="Email or phone"><button type="submit">Next</button></form>`);
+  const two = await attempt(() => k.fillLogin(USER, PASS));
+  out.two = { result: two, leaks_in_result: leaks(two), email: f.email.value, clicked: window.clicked };
+
+  // 3. A newsletter box (an email field in a form that is not a sign-in): the saved email must NOT be typed there.
+  set(`<form id="f" onsubmit="window.clicked='subscribe'; return false;"><h2>Subscribe to our newsletter</h2>
+       <input name="email" type="email" placeholder="Your email"><button type="submit">Subscribe</button></form>`);
+  const news = await attempt(() => k.fillLogin(USER, PASS));
+  out.newsletter = { result: news, email: f.email.value, clicked: window.clicked };
+
+  // 4. No sign-in form at all.
+  set(`<h1>Welcome</h1><p>Nothing to sign in to here.</p>`);
+  out.none = await attempt(() => k.fillLogin(USER, PASS));
+
+  // 5. The login wall: found in the page's own text (even split by <b>), not in the menus.
+  set(`<nav><a href="#">For members</a> <a href="#">Member login</a></nav>
+       <h1>Market data</h1><p>The database is <b>for members</b>. Please log in to see today's prices.</p>`);
+  out.wall = (await k.getPageModel()).page.wall;
+  set(`<nav><a href="#">For members</a> <a href="#">Member login</a></nav><header>Members only offers</header>
+       <h1>Prices</h1><table><tr><td>Wheat</td><td>2150</td></tr></table><footer>Login required for the app.</footer>`);
+  out.no_wall_in_menus = (await k.getPageModel()).page.wall;
+  set(`<h1>Report</h1><p>Please sign in to download the full report.</p>`);
+  out.wall_sign_in = (await k.getPageModel()).page.wall;
+
+  // 6. What the AI is shown for boxes that hold secrets – even when nothing was filled by Krify.
+  set(`<form><input name="pw" type="password" value="${PASS}">
+       <input name="shown" type="text" autocomplete="current-password" value="${PASS}-2">
+       <input name="plain" type="text" value="hello world"></form>`);
+  out.masking = await texts();
+
+  document.body.innerHTML = "";
+  const pre = document.createElement("pre");
+  pre.id = "result";
+  pre.textContent = JSON.stringify(out);
+  document.body.append(pre);
+})().catch((e) => { document.body.innerHTML = `<pre id="result">${JSON.stringify({ crash: String(e && e.stack || e) })}</pre>`; });
+</script>

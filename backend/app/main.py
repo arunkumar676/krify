@@ -3,7 +3,9 @@
 The side panel connects to ws://<server>:8765/ws?client=<install id>. The server listens on HOST
 (.env; 127.0.0.1 = this PC only, 0.0.0.0 = other PCs on the network too). `client` is a random id
 each extension install keeps, so task history is per person.
-Side panel → server: {"type": "task", "text", "model", "location": {"country", "place"}} | {"type": "stop"} | {"type": "reset"}
+Side panel → server: {"type": "task", "text", "model", "location": {"country", "place"}, "logins": [site, …]}
+                       (logins: only the SITES the user saved a login for in the extension – never a username or password;
+                       see guardrails/login.py) | {"type": "stop"} | {"type": "reset"}
                      | {"type": "result", "id", "ok", "value" | "error"}
                      | {"type": "confirm_result", "id", "allow"}
                      | {"type": "plan_review_result", "id", "action": "approve"|"update"|"reject", "steps"}
@@ -16,11 +18,15 @@ Server → side panel: {"type": "models", "models": [{"id", "label", "status"}]}
                      | {"type": "run", "id", "name", "args"}  (do a browser operation)
                      | {"type": "confirm", "id", "text"}  (ask the user Allow / Block)
                      | {"type": "plan_review", "id", "steps"}  (ask the user to Approve / Update / Reject a plan)
-                     | {"type": "history", "items": [{"id", "text", "status", "summary", "tokens", "calls",
+                     | {"type": "history", "items": [{"id", "text", "status", "level", "summary", "tokens", "calls",
                        "prompt_tokens", "completion_tokens", "created_at"}]}
                      | {"type": "ai_view", "ok", "text" | "error"}
                      | {"type": "llm_report", "ok", "report" {task, totals, by_model, by_purpose, calls}, "markdown" | "error"}
+                     | {"type": "level", "text": "easy" | "medium" | "tough"}  (the gate's estimate of the task, sent before its plan;
+                       left out when the gate is off, fails or gives none)
                      | {"type": "step" | "done" | "ask" | "stopped" | "error", "text"}
+                     | {"type": "ask_login", "text"}  (a question that hands the sign-in to the user: the panel adds an
+                       "I've signed in – continue" button; answered like any "ask")
 """
 
 import asyncio
@@ -46,6 +52,16 @@ app = FastAPI(title="Krify")
 # Each tab's Krify panel has its own connection (its own chat), but only one task runs at a time:
 # free AI limits are shared, and two agents would fight over the browser.
 running = {"task": None}
+
+MAX_LOGIN_SITES = 100
+
+
+def login_sites(value):
+    """The `logins` of a task message: site names (strings) only, cleaned and capped."""
+    if not isinstance(value, list):
+        return []
+    return [site.strip().lower()[:120] for site in value if isinstance(site, str) and site.strip()][:MAX_LOGIN_SITES]
+
 
 CLIENT_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -197,6 +213,7 @@ async def websocket_endpoint(ws: WebSocket):
                     model = msg.get("model") if msg.get("model") in MODELS else next(iter(MODELS))
                     log.info("Task (%s): %s", model, msg.get("text"))
                     location = msg.get("location") if isinstance(msg.get("location"), dict) else None
+                    agent.saved_logins = login_sites(msg.get("logins"))
                     task = asyncio.create_task(run_task(msg.get("text", ""), model, location))
                     running["task"] = task
             elif kind == "confirm_result":

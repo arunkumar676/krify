@@ -21,6 +21,16 @@ def start_task(text, model, client=""):
         return task.id
 
 
+def set_level(task_id, level):
+    """Save the gate's difficulty estimate (easy / medium / tough) on the task."""
+    with session() as s:
+        task = s.get(Task, task_id)
+        if task:
+            task.level = level
+            s.add(task)
+            s.commit()
+
+
 def add_step(task_id, kind, text):
     with session() as s:
         s.add(Step(task_id=task_id, kind=kind, text=text))
@@ -65,6 +75,7 @@ def recent(client):
                 "id": t.id,
                 "text": t.text,
                 "status": t.status,
+                "level": t.level,
                 "summary": t.summary,
                 "tokens": t.tokens,
                 "calls": t.calls,

@@ -1,0 +1,62 @@
+{
+ "full": false,
+ "pages": [
+  {
+   "frame": "",
+   "page": {
+    "results": "",
+    "scrollY": 0,
+    "scrollMax": 0,
+    "type": "page",
+    "h1": "Market data",
+    "width": 1200
+   },
+   "status": "",
+   "focused": null,
+   "popup": false,
+   "partial": false,
+   "sections": [
+    {
+     "modal": false,
+     "name": "Header",
+     "kind": "header",
+     "kinds": [
+      "header"
+     ]
+    },
+    {
+     "modal": false,
+     "name": "Main › \"Market data\"",
+     "kind": "main",
+     "kinds": [
+      "main"
+     ]
+    }
+   ],
+   "cards": [],
+   "elements": [
+    {
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "c": -1,
+     "id": 1,
+     "text": "link \"Home\"",
+     "s": 0
+    },
+    {
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "c": -1,
+     "id": 2,
+     "text": "button \"Log out\"",
+     "s": 0
+    }
+   ],
+   "count": 2
+  }
+ ]
+}

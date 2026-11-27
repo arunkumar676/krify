@@ -32,6 +32,7 @@ MAX_DELTAS = 3  # views in a row sent as a delta, then the full view again (a re
 LINE_CUT = 110  # a removed line is shown cut to this
 
 UNCHANGED = "[Page unchanged since the last view.]"
+CANT_READ = "[Current page] (can't read it"  # what page_view() returns when the extension fails (context/view.py)
 REVERTED = ("[The page is back to the last full page view above – the changes listed after that view no longer "
             "apply.]")
 _NOTE_SAME = ("[Layout unchanged – only the lines below differ from the last full page view; every other line "

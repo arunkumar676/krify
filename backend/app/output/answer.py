@@ -26,19 +26,26 @@ class OutputMixin:
     async def try_gate(self, task):
         """The cheap-model gate (context/router.py): when the message needs no browser (chat, general
         knowledge) the cheap model's reply is the answer and the agent never starts. Returns True when it
-        answered, False to carry on with the agent (also whenever the gate is off or has any problem)."""
+        answered, False to carry on with the agent (also whenever the gate is off or has any problem).
+        For a message that goes on to the agent, the gate's difficulty estimate (easy / medium / tough) is sent
+        to the side panel and saved on the task; no estimate (gate off, failed, none given) = nothing is shown."""
         self.router_groups = None  # unknown until the gate answers: then all tools are sent
+        self.task_level = None  # likewise: no estimate until the gate gives one
         cheap = router.cheap_model()
         if not cheap:
             return False
         report.set_purpose("router")
         try:
-            kind, reply, tokens, self.router_groups = await router.gate(task, self.last_task, self.gate_tail, cheap)
+            kind, reply, tokens, self.router_groups, level = await router.gate(task, self.last_task, self.gate_tail, cheap)
         finally:
             report.set_purpose(None)
         self.tokens += tokens
         if kind == "task":
             self.gate_tail = ""  # a browser task follows: the chit-chat context no longer applies
+            if level:
+                self.task_level = level
+                history.set_level(self.task_id, level)
+                await self.ui("level", level)
             return False
         self.gate_tail = router.tail_of(task, reply)
         self.model = cheap
@@ -62,7 +69,8 @@ class OutputMixin:
             if self.task_id and (t := report.totals(self.task_id))[0]:
                 detail = f" ({t[1] / 1000:.1f}k sent / {t[2] / 1000:.1f}k received, {t[0]} LLM calls)"
             text = f"{text}\n· used {self.tokens / 1000:.1f}k tokens{detail}"
-        await self.ui(kind, text)
+        # A question that hands the sign-in to the user: the panel adds an "I've signed in – continue" button.
+        await self.ui("ask_login" if kind == "ask" and self.state.ask_login else kind, text)
 
     def end_task(self, status, summary):
         """Save how the task ended (done / ask / stopped / error) in the history."""

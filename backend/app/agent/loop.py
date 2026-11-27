@@ -15,6 +15,7 @@ from app.context.sites import is_sheet
 from app.context.view import ContextMixin
 from app.guardrails import safety
 from app.guardrails.forms import form_not_sent
+from app.guardrails.login import check_login_wall, check_password_ask, is_login_ask, needs_sign_in
 from app.guardrails.permission import PLAN_NOT_APPROVED, GuardrailsMixin
 from app.guardrails.progress import (
     SAME_READ,
@@ -23,6 +24,7 @@ from app.guardrails.progress import (
     check_loop,
     check_progress,
     check_repeat,
+    check_unreadable,
     scrolled,
     start_trail,
 )
@@ -77,6 +79,7 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
         # growing during one (its history may hold calls to any of them). router_groups: what the gate picked.
         self.tool_groups = None
         self.router_groups = None
+        self.task_level = None  # the gate's difficulty estimate of the running task: easy | medium | tough | None
         # Prompt topics sent (context/prompt.py TOPICS, e.g. the shopping rules): None until the first task, then
         # per task, like tool groups.
         self.topics = None
@@ -91,6 +94,7 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
 
         self.task_id = None  # database id of the running task
         self.location = None  # where the user is, sent by the side panel with each task
+        self.saved_logins = []  # sites the user saved a login for (extension/tools/logins.js): names only, never the login
         self.model = None  # model the task is currently using
 
         self.ui = ui_and_log  # async (type, text) -> None
@@ -133,6 +137,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
             groups.add("look")
         if "[Tabs]" in view:
             groups.add("tabs")
+        if self.state.saved_login and needs_sign_in(self.state):
+            groups.add("login")  # a saved login exists for this site and the page asks for a sign-in
         if re.search(r"youtube\.com/(watch|shorts)|vimeo\.com/\d|/learn/lecture/|netflix\.com/watch|hotstar\.com", url):
             groups.add("media")  # a video page: the video tool works even when the player hides its buttons
         return groups
@@ -208,6 +214,9 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
 
         for step in range(MAX_STEPS):
             report.set_step(step + 1)
+            if unreadable := check_unreadable(self.state):  # blind for two steps: guessing would only burn requests
+                await self.finish("error", unreadable)
+                return
             if MAX_STEPS - step == WRAP_UP_AT:
                 await self.ui("step", "⏰ Few steps left – asking Krify to wrap up")
                 self.messages.append({"role": "user", "content": WRAP_UP})
@@ -263,6 +272,14 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                 if not clear and text.lstrip().startswith(("{", "[", "```")):
                     # Still unreadable JSON after the nudge: never show raw JSON to the user.
                     text = "I finished, but my answer came out garbled. Please ask again."
+                if kind == "done" and (rejection := check_login_wall(self.state, text)):
+                    await self.ui("step", "🔒 The page needs a sign-in – answer sent back")
+                    self.messages.append({"role": "user", "content": rejection})
+                    continue
+                if kind == "ask" and (rejection := check_password_ask(self.state, {"question": text})):
+                    await self.ui("step", "🔒 Asking for a password in the chat isn't allowed – sent back")
+                    self.messages.append({"role": "user", "content": rejection})
+                    continue
                 if kind == "done" and (rejection := check_ui_state(self.state)):
                     await self.ui("step", "🔍 Checking the page isn't showing an error before finishing")
                     self.messages.append({"role": "user", "content": rejection})
@@ -279,6 +296,7 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     await self.ui("step", "🔍 Fact check: answer sent back to be checked")
                     self.messages.append({"role": "user", "content": rejection})
                     continue
+                self.state.ask_login = kind == "ask" and is_login_ask(self.state, {"question": text})
                 await self.finish(kind, text)
                 return
             nudged = False
@@ -321,6 +339,10 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     self.messages.append({**tool_msg, "content": DONE_TOO_EARLY})
                 elif name == "done":
                     summary = args.get("summary", "Done.")
+                    if rejection := check_login_wall(self.state, summary):
+                        await self.ui("step", "🔒 The page needs a sign-in – answer sent back")
+                        self.messages.append({**tool_msg, "content": rejection})
+                        continue
                     if rejection := check_ui_state(self.state):
                         await self.ui("step", "🔍 Checking the page isn't showing an error before finishing")
                         self.messages.append({**tool_msg, "content": rejection})
@@ -366,13 +388,18 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                                                     "update it; start finished steps with ✔."}
                         )
                     check_progress(self.state, name, False)
+                elif name == "ask_user" and (rejection := check_password_ask(self.state, args)):
+                    await self.ui("step", "🔒 Asking for a password in the chat isn't allowed – sent back")
+                    self.messages.append({**tool_msg, "content": rejection})
                 elif name == "ask_user" and (rejection := check_claims(self.state, str(args.get("question", "")))):
                     await self.ui("step", "🔍 Claim check: Krify said it did something it didn't – sent back")
                     self.messages.append({**tool_msg, "content": rejection})
-                elif name == "ask_user" and (rejection := check_handoff(self.state, str(args.get("question", "")))):
+                elif (name == "ask_user" and not is_login_ask(self.state, args)  # asking the user to sign in is no hand-off
+                      and (rejection := check_handoff(self.state, str(args.get("question", ""))))):
                     await self.ui("step", "🔍 Krify asked you to do a step it can do itself – sent back")
                     self.messages.append({**tool_msg, "content": rejection})
                 elif name == "ask_user":
+                    self.state.ask_login = is_login_ask(self.state, args)  # the panel then shows "I've signed in – continue"
                     self.messages.append({**tool_msg, "content": "Question shown. The user's answer comes next."})
                     await self.finish("ask", args.get("question", "Can you tell me more?"))
                     finished = True

@@ -1,0 +1,86 @@
+{
+ "full": false,
+ "pages": [
+  {
+   "frame": "",
+   "page": {
+    "results": "",
+    "scrollY": 0,
+    "scrollMax": 0,
+    "type": "login",
+    "h1": "Member login",
+    "width": 1200
+   },
+   "status": "",
+   "focused": 3,
+   "popup": false,
+   "partial": false,
+   "sections": [
+    {
+     "modal": false,
+     "name": "Header",
+     "kind": "header",
+     "kinds": [
+      "header"
+     ]
+    },
+    {
+     "modal": false,
+     "name": "Form \"Member login\"",
+     "kind": "form",
+     "kinds": [
+      "form"
+     ]
+    }
+   ],
+   "cards": [],
+   "elements": [
+    {
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "c": -1,
+     "id": 1,
+     "text": "link \"Home\"",
+     "s": 0
+    },
+    {
+     "states": [
+      "required"
+     ],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "c": -1,
+     "id": 2,
+     "text": "input email \"Email\" (value: \"member@example.com\")",
+     "s": 1
+    },
+    {
+     "states": [
+      "required"
+     ],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "c": -1,
+     "id": 3,
+     "text": "input password \"Password\" (value: \"s3cret-pw\")",
+     "s": 1
+    },
+    {
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "c": -1,
+     "id": 4,
+     "text": "button submit \"Log in\"",
+     "s": 1
+    }
+   ],
+   "count": 4
+  }
+ ]
+}

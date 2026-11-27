@@ -1,0 +1,75 @@
+{
+ "full": false,
+ "pages": [
+  {
+   "frame": "",
+   "page": {
+    "results": "",
+    "scrollY": 0,
+    "scrollMax": 0,
+    "type": "page",
+    "h1": "Market data",
+    "width": 1200,
+    "wall": "Our market database is for members. Please log in to view today's prices."
+   },
+   "status": "",
+   "focused": null,
+   "popup": false,
+   "partial": false,
+   "sections": [
+    {
+     "modal": false,
+     "name": "Header",
+     "kind": "header",
+     "kinds": [
+      "header"
+     ]
+    },
+    {
+     "modal": false,
+     "name": "Main › \"Market data\"",
+     "kind": "main",
+     "kinds": [
+      "main"
+     ]
+    }
+   ],
+   "cards": [],
+   "elements": [
+    {
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "c": -1,
+     "id": 1,
+     "text": "link \"Member Login\"",
+     "s": 0
+    },
+    {
+     "states": [
+      "current"
+     ],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "c": -1,
+     "id": 2,
+     "text": "link \"Home\"",
+     "s": 0
+    },
+    {
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "c": -1,
+     "id": 3,
+     "text": "link \"Join as a member\"",
+     "s": 1
+    }
+   ],
+   "count": 3
+  }
+ ]
+}

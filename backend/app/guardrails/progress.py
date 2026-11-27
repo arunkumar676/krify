@@ -41,6 +41,10 @@ LOOP_ASK = ("I kept going back and forth between {} without finishing. The page 
 SAME_READ = ("You already read this – the text is exactly the same as last time. Don't read it again: "
              "save what you need with note, or if it's not there, note \"not found\" and move on with your plan.")
 
+UNREADABLE_STEPS = 2  # steps in a row with no readable page view, then the task ends
+UNREADABLE = ("Krify can't read this page ({}). If this keeps happening, reload the Krify extension at "
+              "chrome://extensions, reload the page, and try again.")
+
 STUCK_NOTE = (
     "\nWarning: the last 5 steps made no progress (only scrolling, switching or clicking without "
     "the page changing). Stop wandering: find_text(\"...\") to jump straight to specific "
@@ -118,6 +122,20 @@ def check_loop(state, page, changed, dev_mode, trace):
                 state.loop_question = LOOP_ASK.format(where, state.current_title or state.current_url)
             return False, LOOP_NOTE.format(where)
     return not revisit, ""
+
+
+def check_unreadable(state):
+    """Run at the top of every step: has the page been unreadable for UNREADABLE_STEPS steps in a row? Then → the
+    message that ends the task (the model would only be guessing blind and every guess costs a whole request), else "".
+    A step counts once however many page views it made; one good view in it resets the count; a step that made no
+    view changes nothing (a task may start on a page the extension can't read, e.g. a new tab, and open_url first)."""
+    views, state.views = state.views, []
+    if "" in views:
+        state.unreadable_steps = 0
+    elif views:
+        state.unreadable_steps += 1
+        state.view_error = views[-1]
+    return UNREADABLE.format(state.view_error[:150]) if state.unreadable_steps >= UNREADABLE_STEPS else ""
 
 
 def check_progress(state, name, page_changed):

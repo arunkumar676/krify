@@ -8,6 +8,7 @@ import json
 import logging
 import re
 
+from app.context.followup import previous_for
 from app.context.prompt import where_line
 from app.llm.client import ask_ai
 
@@ -75,8 +76,8 @@ async def understand(task, page, last_task, model, location=None, on_note=None):
     context = f"User's task: {task}\n{page}"
     if where := where_line(location):
         context += f"\n{where}"
-    if last_task:
-        context += f"\nPrevious task (use only if the task points back to it): {last_task}"
+    if previous := previous_for(task, last_task):  # only for a follow-up: a new task must not inherit the old one
+        context += f"\nPrevious task (use only if the task points back to it): {previous}"
     messages = [{"role": "system", "content": PLANNER_PROMPT}, {"role": "user", "content": context}]
     try:
         reply, _, tokens = await ask_ai(messages, None, model, on_note=on_note)

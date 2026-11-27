@@ -157,6 +157,9 @@ def pages():
                  "text": "Opportunities. Acme Website revamp ₹2,40,000. Hooli Search ads ₹50,000."},
         "form": {"url": "https://crm.example/activities/new", "title": "Add Activity", "model": fixture("add_activity_form"),
                  "text": "Add Activity. Subject, Contact, Channel."},
+        # The same form after a submit cleared it: same address and name, every field back to its default.
+        "formreset": {"url": "https://crm.example/activities/new", "title": "Add Activity", "model": fixture("add_activity_form"),
+                      "text": "Add Activity. Subject, Contact, Channel."},
         "formerr": {"url": "https://crm.example/activities/new", "title": "Add Activity",
                     "model": fixture("add_activity_form", status="Form error – Contact is required | Form error – Channel is required"),
                     "text": "Add Activity. Contact is required."},
@@ -177,6 +180,14 @@ def pages():
                        "model": fixture("amazon_search", full=True, status=BANNER), "text": SHOP_TEXT},
         "fullshop_c": {"url": "https://www.amazon.in/s?k=wireless+mouse", "title": "Amazon.in : wireless mouse",
                        "model": fixture("login_dialog", full=True), "text": "Sign in. Enter a valid email address."},
+        # A members-only site (guardrails/login.py): the data is behind a sign-in; the sign-in page (its password box
+        # carries a value, as an OLDER extension would send it); and the data page once signed in.
+        "members": {"url": "https://market.example/data", "title": "Market data", "model": fixture("members_wall"),
+                    "text": "Market data. Our market database is for members. Please log in to view today's prices."},
+        "members_login": {"url": "https://market.example/login", "title": "Member login", "model": fixture("members_login"),
+                          "text": "Member login. Email. Password."},
+        "members_data": {"url": "https://market.example/data", "title": "Market data", "model": fixture("members_data"),
+                         "text": "Market data. Today's prices are listed below."},
         "sheet": {"url": "https://docs.google.com/spreadsheets/d/abc/edit#gid=0", "title": "Students - Google Sheets",
                   "model": fixture("clickable_rows"), "text": "", "csv": CSV},
     }
@@ -320,18 +331,19 @@ def done_tool_checks():
 @scenario
 def ask_user_paths():
     # The first plan_review (right after the planner) is an edit, so the plan stays unapproved.
-    return Scenario("ask_user_paths", "login", ["sign in to my account", "it is hunter2"], plans=[PLAN], reviews=[
+    # (Asking for the PASSWORD in the chat is not allowed any more – guardrails/login.py; the login_* scenarios cover that.)
+    return Scenario("ask_user_paths", "login", ["sign in to my account", "use santhosh@example.com"], plans=[PLAN], reviews=[
         ("update", ["Type the email", "Type the password", "Click Continue"]), ("approve", None),
     ], replies=[
         tool("click", element=9, label="Continue"),  # gated: plan not approved
         tool("plan", steps=["Type the email", "Type the password"]),  # re-proposed: approved
         tool("plan", steps=["Type the email", "Type the password"]),  # same plan
         tool("plan", steps=["Fill email", "Fill password", "Continue"], done_when="The account page is open"),
-        tool("ask_user", question="I have entered your email, what is the password?"),
-        tool("ask_user", question="Please sign in to the page and tell me when done"),
-        tool("ask_user", question="What is your password?"),
+        tool("ask_user", question="I have entered your email, which account should I use?"),  # claim: nothing was typed
+        tool("ask_user", question="Please click Continue and tell me when done"),  # hands over a step it can do itself
+        tool("ask_user", question="Which email should I use?"),
         # the user's answer continues the same task
-        reply(call("type", element=7, text="hunter2", label="Password"), call("click", element=9, label="Continue")),
+        reply(call("type", element=6, text="santhosh@example.com", label="Email"), call("click", element=9, label="Continue")),
         tool("done", summary="Signed in."),
         tool("done", summary="Signed in."),
     ])
@@ -455,6 +467,68 @@ def fill_form_problems():
         tool("fill_form", fields=[{"field": "Contact", "value": "Nobody"}, {"field": "Priority", "value": "High"},
                                   {"field": "Channel", "value": "Phone"}], submit="Save Activity"),
         tool("ask_user", question="Nobody isn't a contact here (Anu, Ravi) and there is no Priority field. Which contact?"),
+    ])
+
+
+ACTIVITY = [{"field": "Subject", "value": "Call Acme"}, {"field": "Contact", "value": "Anu"},
+            {"field": "Channel", "value": "Phone"}, {"field": "Activity Type", "value": "Follow-up"}]
+ACTIVITY_TASK = "add an activity: subject Call Acme, contact Anu, channel Phone, type Follow-up"
+
+
+def save_clears_form(browser, args):
+    """Clicking Save (element 16) sends the form: no message, but a fresh empty form (the site's own defaults)."""
+    if args.get("element") != 16:
+        return browser.default("click", args)
+    browser.pages["formreset"] = pages()["formreset"]
+    browser.go("formreset")
+    return "Done: click."
+
+
+@scenario
+def fill_form_cleared():
+    # The submit shows no message but the form resets itself (what most sites do once they have sent it): the task
+    # ends with no further AI call, and the summary says what is known (it cleared) and what isn't (a confirmation).
+    return Scenario("fill_form_cleared", "form", [ACTIVITY_TASK], plans=["not json"], handlers=FORM_HANDLERS,
+                    moves={("click", 16): "formreset"}, replies=[tool("fill_form", fields=ACTIVITY, submit="Save Activity")])
+
+
+@scenario
+def fill_form_unsure_no_resubmit():
+    # The click changes nothing visible: "unsure" (told not to submit again). The model fills and submits the very same
+    # values again anyway: refused before anything is typed, so the form is not sent twice; it then reports.
+    return Scenario("fill_form_unsure_no_resubmit", "form", [ACTIVITY_TASK], plans=["not json"], handlers=FORM_HANDLERS, replies=[
+        tool("fill_form", fields=ACTIVITY, submit="Save Activity"),
+        tool("fill_form", fields=ACTIVITY, submit="Save Activity"),
+        tool("done", summary="Submitted the activity; the page showed no confirmation message."),
+    ])
+
+
+@scenario
+def fill_form_failed_then_retry():
+    # A submit the page rejects ("Form error – …") is not "sent": the same values may be filled again. (This page keeps
+    # showing its error, so the second call stops at the check, but it is NOT refused as already submitted.)
+    def click(browser, args):
+        if args.get("element") == 16 and browser.counts["click"] == 1:
+            browser.go("formerr")
+        return "Done: click."
+    return Scenario("fill_form_failed_then_retry", "form", [ACTIVITY_TASK], plans=["not json"],
+                    handlers={**FORM_HANDLERS, "click": click}, replies=[
+        tool("fill_form", fields=ACTIVITY, submit="Save Activity"),
+        tool("fill_form", fields=ACTIVITY, submit="Save Activity"),
+        tool("ask_user", question="The form says Contact and Channel are required. Which ones?"),
+    ])
+
+
+@scenario
+def fill_form_second_record():
+    # Two different records through the same form, each submit clearing it: both go out – only the very same values
+    # are refused as a repeat.
+    second = [{**f, "value": "Email Anu"} if f["field"] == "Subject" else f for f in ACTIVITY]
+    return Scenario("fill_form_second_record", "form", ["add two activities: Call Acme and Email Anu"], plans=["not json"],
+                    handlers={**FORM_HANDLERS, "click": save_clears_form}, replies=[
+        tool("fill_form", fields=ACTIVITY, submit="Save Activity", then_done=False),
+        tool("fill_form", fields=second, submit="Save Activity", then_done=False),
+        tool("done", summary="Added both activities; the form cleared after each, with no confirmation message."),
     ])
 
 
@@ -811,11 +885,109 @@ def gate_passes_tasks():
 
 
 @scenario
+def gate_level():
+    """A task that goes to the agent shows the gate's difficulty estimate (a "level" event before its plan), whatever
+    the case or spacing; a level that isn't easy/medium/tough or is missing shows nothing, and a chat reply shows none."""
+    return Scenario("gate_level", "shop",
+                    ["price of iPhone 16e 256GB on amazon", "compare laptops on amazon and flipkart please",
+                     "open a page about cats please", "find me the cheapest mouse here", "hello there friend"],
+                    gates=['{"kind": "task", "reply": "", "groups": [], "level": "medium"}',
+                           '{"kind": "task", "reply": "", "groups": [], "level": " TOUGH "}',
+                           '{"kind": "task", "reply": "", "groups": [], "level": "extreme"}',
+                           '{"kind": "task", "reply": "", "groups": []}',
+                           '{"kind": "chat", "reply": "Hi!", "level": "easy"}'],
+                    plans=[""] * 4,
+                    replies=[tool("done", summary="Done 1."), tool("done", summary="Done 2."),
+                             tool("done", summary="Done 3."), tool("done", summary="Done 4.")])
+
+
+@scenario
+def new_task_ignores_previous():
+    """The gate and the planner see the previous task only when the message points back to it (context/followup.py):
+    the 2nd task is unrelated (its gate/planner requests carry no "Previous …" line), the 3rd says "do the same again"."""
+    return Scenario("new_task_ignores_previous", "shop",
+                    ["find the price of a wireless mouse", "open youtube and play the video at 2x speed",
+                     "now do the same thing again please"],
+                    gates=['{"kind": "task", "reply": "", "groups": []}'] * 3, plans=[""] * 3,
+                    replies=[tool("done", summary="Done 1."), tool("done", summary="Done 2."),
+                             tool("done", summary="Done 3.")])
+
+
+async def signed_in(agent):
+    """The user signs in on the page themselves: the fake browser then shows the page without its wall."""
+    agent.browser.go("members_data")
+
+
+async def has_saved_login(agent):
+    """The side panel told the server the user saved a login for this site (names only: guardrails/login.py)."""
+    agent.saved_logins = ["market.example"]
+
+
+@scenario
+def login_wall_handoff():
+    """A page that says its data is for members: "no data" is not an answer (sent back once); the AI asks the user to
+    sign in with login=true – the "ask_login" event, which the panel shows with a Continue button – and carries on
+    after the user says they have."""
+    return Scenario("login_wall_handoff", "members",
+                    ["show me today's wheat price from the market data table", signed_in, "I've signed in – continue."],
+                    plans=[""], replies=[
+        tool("done", summary="No market data table is visible for today – the site says the database is for members."),
+        tool("ask_user", question="This data is for members. Please sign in on this page, then press Continue.", login=True),
+        tool("done", summary="Signed in; the market data table is showing today's prices."),
+    ])
+
+
+@scenario
+def login_password_never_in_chat():
+    """On a sign-in page: asking for the password in the chat is sent back (once); the same question worded as "sign
+    in on the page" – no login flag needed on a sign-in page – gets the Continue button; and the password box's value
+    never reaches the AI (this page's box carries one, as an older extension would send it)."""
+    return Scenario("login_password_never_in_chat", "members_login", ["get today's wheat price from the market data"],
+                    plans=[""], replies=[
+        tool("ask_user", question="What is your password?"),
+        tool("ask_user", question="Please sign in on this page, then press Continue."),
+    ])
+
+
+@scenario
+def secret_text_hidden():
+    """Text typed into a password box is hidden (••••) in the step text and in the Allow/Block prompt – and so is the
+    password box's value in the page the AI reads afterwards (the box here carries one, like an older extension sends)."""
+    return Scenario("secret_text_hidden", "members_login", ["get today's wheat price from the market data"], plans=[""], replies=[
+        tool("type", element=3, text="hunter2", label="Password"),
+        tool("ask_user", question="Which account is this for?"),
+    ])
+
+
+@scenario
+def saved_login_flow():
+    """A saved login exists for the site: the AI is told (🔑), gets the saved_login tool, the user allows it, and the page
+    moves on. The username and password are never in anything the AI is sent."""
+    return Scenario("saved_login_flow", "members", [has_saved_login, "show me today's wheat price from the market data table"],
+                    plans=[""], moves={("click", 1): "members_login", ("saved_login", None): "members_data"}, replies=[
+        tool("click", element=1, label="Member Login"),
+        tool("saved_login"),
+        tool("done", summary="Signed in with the saved login; the market data table is showing today's prices."),
+    ])
+
+
+@scenario
+def saved_login_gives_up():
+    """The page still asks for a sign-in after two tries: the third saved_login is refused (the saved login is wrong, or
+    the site wants a code) and the AI is told to ask the user to sign in themselves."""
+    return Scenario("saved_login_gives_up", "members_login", [has_saved_login, "get today's wheat price from the market data"],
+                    plans=[""], replies=[
+        tool("saved_login"), tool("saved_login"), tool("saved_login"),
+        tool("ask_user", question="The saved login didn't work. Please sign in on this page, then press Continue.", login=True),
+    ])
+
+
+@scenario
 def gate_skipped_when_answering_ask():
     """A message answering ask_user continues the task: the gate must not see it ("ok" would look like chat)."""
-    return Scenario("gate_skipped_when_answering_ask", "login", ["sign in to my account", "ok it is hunter2"],
+    return Scenario("gate_skipped_when_answering_ask", "login", ["sign in to my account", "ok use santhosh@example.com"],
                     gates=['{"kind": "task", "reply": ""}'], plans=[""], replies=[
-        tool("ask_user", question="What is the password?"),
+        tool("ask_user", question="Which email should I use?"),  # (never the password: guardrails/login.py)
         tool("done", summary="Signed in."),
         tool("done", summary="Signed in."),  # the login page still shows an error: the done is sent back once
     ])
@@ -853,6 +1025,45 @@ def topics_from_task():
                     gates=['{"kind": "task", "reply": "", "groups": []}'], plans=[""], replies=[
         tool("done", summary="Not on this page."),
         tool("done", summary="Not on this page."),
+    ])
+
+
+@scenario
+def unreadable_page_stops():
+    """The extension can't read the page (get_page_model fails every time, as with a broken content script): after two
+    steps with no readable view the task ends with an error that says what to do, instead of the model guessing blind
+    for 20 requests. One agent call is made; the second scripted reply is never used."""
+    return Scenario("unreadable_page_stops", "shop", ["look at the first search results please"],
+                    handlers={"get_page_model": RuntimeError("restart is not defined")},
+                    moves={("open_url", "https://www.flipkart.com/search?q=mouse"): "flip"}, plans=[""], replies=[
+        tool("open_url", url="https://www.flipkart.com/search?q=mouse"),
+        tool("done", summary="Never reached."),
+    ])
+
+
+@scenario
+def unreadable_page_recovers():
+    """One unreadable view (the page was still loading), then readable ones: no stop, the task finishes normally."""
+    first_fails = lambda b, a: (RuntimeError("page still loading") if b.counts["get_page_model"] == 1
+                                else b.default("get_page_model", a))
+    return Scenario("unreadable_page_recovers", "cart", ["check the cart page please"],
+                    handlers={"get_page_model": first_fails}, plans=[""], replies=[
+        tool("wait", seconds=0),
+        tool("done", summary="The cart page is open and shows 1 item."),
+    ])
+
+
+@scenario
+def unreadable_start_then_open_url():
+    """A task may start on a page the extension can't read (a new tab) and open_url first: one unreadable step is
+    not a reason to stop."""
+    cant = lambda b, a: (RuntimeError("Cannot access a chrome:// URL") if b.page is b.pages["login"]
+                         else b.default("get_page_model", a))
+    return Scenario("unreadable_start_then_open_url", "login", ["look at the first search results please"],
+                    handlers={"get_page_model": cant},
+                    moves={("open_url", "https://www.amazon.in/s?k=wireless+mouse"): "shop"}, plans=[""], replies=[
+        tool("open_url", url="https://www.amazon.in/s?k=wireless+mouse"),
+        tool("done", summary="The Amazon search page for wireless mouse is open."),
     ])
 
 

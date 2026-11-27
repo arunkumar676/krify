@@ -20,6 +20,10 @@ NO = re.compile(r"^\s*(no|n|false|off|0|unchecked|untick(ed)?|uncheck|clear)\s*$
 # After a submit: the page says it worked.
 SUCCESS = re.compile(r"\b(success\w*|submitted|saved|created|added|thank(s| you)|received|sent|updated|"
                      r"registered|booked|confirmed|completed|done)\b", re.I)
+# fill_form was asked to send the same form with the same values again, after the first submit wasn't reported as failed.
+ALREADY_SUBMITTED = ('Not filled: you already submitted "{}" with these same values in this task and the page showed no '
+                     "error, so submitting it again would send it twice. Report the result with done (say what the page "
+                     "showed – or that it showed no confirmation message), or ask_user if the user has to decide.")
 FIELD_ROLE = re.compile(r"^(input|textarea|select|dropdown|clickable|combobox|checkbox|radio)\b")
 
 
@@ -156,9 +160,33 @@ def form_errors(state):
     return errors
 
 
-def after_submit(before_url, before_form, state, problems):
-    """Did the submit go through? → ("ok", what the page said) / ("failed", why) / ("unsure", "").
-    problems: blocking_status() of the page now."""
+def submit_key(url, form, items):
+    """What "this form with these values" is, for not sending it twice: the page address (no #fragment, no trailing
+    slash), the form's name and the field → value pairs fill_form was given."""
+    values = tuple(sorted((_norm(i.get("field")), _norm(i.get("value"))) for i in items))
+    return str(url or "").split("#")[0].rstrip("/"), str((form or {}).get("name") or ""), values
+
+
+def form_cleared(state, filled):
+    """Did the submit reset the form? filled: [(field name, kind, value)] of what fill_form typed or chose. True when
+    every one of them is found again and no longer shows that value (empty, or the site's default) – most sites clear a
+    form they have sent. False when one still shows it, one can't be found, or nothing was filled."""
+    if not filled:
+        return False
+    for name, kind, value in filled:
+        found = find_field(state, name)
+        if not found:
+            return False
+        element_id, field, _ = found
+        if value_ok(field, kind, value, safety.element_line(state.elements, element_id)):
+            return False
+    return True
+
+
+def after_submit(before_url, before_form, state, problems, filled=()):
+    """Did the submit go through? → ("ok", what the page said) / ("cleared", "") / ("failed", why) / ("unsure", "").
+    problems: blocking_status() of the page now. "cleared": no confirmation anywhere, but the form is still there with
+    every field we filled reset – the usual sign of a form that was sent (see form_cleared)."""
     errors = form_errors(state)
     if errors or problems:
         return "failed", "; ".join(errors) or problems
@@ -168,4 +196,6 @@ def after_submit(before_url, before_form, state, problems):
     gone = not form or (form.get("name") != (before_form or {}).get("name"))
     if said or state.current_url != before_url or gone:
         return "ok", said[:200]
+    if form_cleared(state, filled):
+        return "cleared", ""
     return "unsure", ""

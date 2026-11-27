@@ -9,6 +9,7 @@ from app.context.sites import is_sheet
 from app.guardrails import safety
 from app.guardrails.element_match import CHANGED_IN_BATCH, NOT_IN_VIEW, wrong_element
 from app.guardrails.forms import form_not_sent, required_empty, track_form_edit
+from app.guardrails.login import AFTER_LOGIN, login_budget
 from app.guardrails.permission import BLOCKED, OVERWRITE_BLOCKED
 from app.guardrails.progress import (
     MAX_IDLE_SCROLLS,
@@ -22,6 +23,7 @@ from app.guardrails.progress import (
 from app.tools import sheets
 from app.tools.describe import describe
 from app.tools.form_fill import (
+    ALREADY_SUBMITTED,
     MAX_FIELDS,
     WAIT_SECONDS,
     WAIT_TRIES,
@@ -31,6 +33,7 @@ from app.tools.form_fill import (
     form_fields,
     step_for,
     submit_button,
+    submit_key,
     value_ok,
 )
 from app.tools.ops import ACTION_OPS, ELEMENT_FIELDS, MAX_BATCH, uses_element
@@ -52,6 +55,14 @@ class ToolsMixin:
         seen: for the 2nd+ step of a batch, the element list the AI sent the batch from (its numbers
         are checked against that view, not just the newest one).
         Returns (result text, status): status "ok", "blocked" (by the user) or "refused" (scroll limit)."""
+        if name == "saved_login":  # the user's saved login (extension/tools/logins.js): the AI never sees it
+            site, refusal = login_budget(self.state)
+            if refusal:
+                await self.ui("step", "🔑 Signing in was already tried – asking you instead")
+                return refusal, "refused"
+            args = {**args, "site": site}  # for the Allow/Block text only: the extension signs in on the tab's own site
+        elif name == "type" and safety.is_private_field(safety.element_line(self.state.elements, args.get("element"))):
+            args = {**args, "_secret": True}  # a password box: what is typed is hidden in the step text and the prompt
         label = describe(name, args)
         # Say WHAT was clicked, not just its number: "Click [24] · link "People"" (numbers change per page).
         target = next((args[f] for f in ELEMENT_FIELDS if args.get(f) is not None), None)
@@ -127,7 +138,11 @@ class ToolsMixin:
 
         if name == "type":
             self.state.last_typed_line = safety.element_line(self.state.elements, args.get("element"))
+        if name == "saved_login":
+            self.state.login_tries[args["site"]] = self.state.login_tries.get(args["site"], 0) + 1
         result = str(await self.safe_run(name, args))
+        if name == "saved_login" and not result.startswith("Error"):
+            result += AFTER_LOGIN
         if not result.startswith("Error"):
             self.state.actions.append((name, {k: v for k, v in args.items() if not k.startswith("_")}, result))
             track_form_edit(self.state, name, args)
@@ -211,6 +226,10 @@ class ToolsMixin:
             self.messages.append({**tool_msg, "content": "Error: no fields given. fields = [{field: the name shown in "
                                                          "[Form], value: what to put in it}]."})
             return 0, False
+        key = submit_key(self.state.current_url, self.state.form, items)
+        if wants_submit and key in self.state.submitted:  # the same form with the same values already went out
+            self.messages.append({**tool_msg, "content": ALREADY_SUBMITTED.format((self.state.form or {}).get("name") or "this form")})
+            return 0, False
         await self.ui("step", f"📝 Filling {len(items)} field{'s' if len(items) != 1 else ''} at once"
                               + (" and submitting if all is right" if wants_submit else ""))
         prev, ran, stopped = self.last_page, 0, ""
@@ -218,7 +237,7 @@ class ToolsMixin:
         for n, item in enumerate(items):
             name = str(item["field"]).strip()
             value = "" if item.get("value") is None else str(item["value"]).strip()
-            entry = {"name": name, "value": value, "id": None, "kind": "text", "error": ""}
+            entry = {"name": name, "value": value, "id": None, "kind": "text", "error": "", "ran": False}
             outcome.append(entry)
             if n:
                 await self.page_view()  # the page after the last step: numbers may have moved
@@ -252,6 +271,7 @@ class ToolsMixin:
                 entry["error"] = result[:300]
                 continue
             ran += 1
+            entry["ran"] = True
 
         # Read the form back and check every field – in code, not by the AI.
         page = await self.page_view()
@@ -299,6 +319,7 @@ class ToolsMixin:
                 report.append(f"Not submitted: [{button}] {line} is disabled – something is still missing.")
             else:
                 before_url, before_form = self.state.current_url, self.state.form
+                filled = [(e["name"], e["kind"], e["value"]) for e in outcome if e["ran"] and e["value"] and e["kind"] != "choice"]
                 label = element_label(self.state.elements, button)
                 result, status = await self.do_action("click", {"element": button, "label": label})
                 if status != "ok" or result.startswith("Error"):
@@ -307,27 +328,42 @@ class ToolsMixin:
                     ran += 1
                     page = await self.page_view()
                     self.state.page_status = add_toasts(self.state.page_status, self.state.page_changes)
-                    verdict, said = after_submit(before_url, before_form, self.state, blocking_status(self.state.page_status))
+                    verdict, said = after_submit(before_url, before_form, self.state, blocking_status(self.state.page_status), filled)
+                    if verdict != "failed":  # it went out (or may have): not again with the same values
+                        self.state.submitted.add(submit_key(before_url, before_form, items))
                     if diff := change_lines(self.state.page_changes):
                         result = f"{result}\n{diff}"
-                    if verdict == "ok" and args.get("then_done", True) is not False:
+                    if verdict in ("ok", "cleared") and args.get("then_done", True) is not False:
                         name = (before_form or {}).get("name") or label
-                        summary = (f'Done – filled {len(outcome)} field{"s" if len(outcome) != 1 else ""} and submitted '
-                                   f'"{name}".' + (f' The page says: "{said}"' if said else ""))
+                        count = f'{len(outcome)} field{"s" if len(outcome) != 1 else ""}'
+                        if verdict == "ok":
+                            summary = f'Done – filled {count} and submitted "{name}".' + (f' The page says: "{said}"' if said else "")
+                            seen = "the page confirms it"
+                        else:  # no message anywhere, but the form reset itself: say what is known, not more
+                            summary = (f'Submitted "{name}" ({count} filled). The form cleared itself, which is how most sites '
+                                       "show a form was sent, but the page showed no confirmation message, so I can't be "
+                                       "completely sure it went through.")
+                            seen = "the form cleared itself, but the page showed no confirmation message"
                         self.messages.append({**tool_msg, "content": "\n".join(report) + f"\nSubmitted with \"{label}\" – "
-                                                                     "the page confirms it. The task is finished."})
+                                                                     f"{seen}. The task is finished."})
                         check_progress(self.state, "fill_form", True)
                         await self.finish("done", summary, verify=False)
                         return ran, True
                     if verdict == "ok":
                         report.append(f'Submitted with "{label}" – it went through{f": {said}" if said else ""}. '
                                       "Go on with the next step of your plan.")
+                    elif verdict == "cleared":
+                        report.append(f'Submitted with "{label}" – the form cleared itself (the usual sign it was sent), but the '
+                                      "page showed no confirmation message. Do NOT submit it again. Go on with the next step "
+                                      "of your plan.")
                     elif verdict == "failed":
                         report.append(f'Clicked "{label}", but NOT saved – the page shows: {said}. Fix those fields '
                                       "(fill_form again with just them, and submit), or ask_user.")
                     else:
-                        report.append(f'Clicked "{label}". The page doesn\'t clearly say it worked – look at it, then '
-                                      "call done or fix what's wrong.\n" + result)
+                        report.append(f'Clicked "{label}". The page doesn\'t clearly say it worked, but it may well have gone '
+                                      "through – do NOT submit it again. Look at the page (read_text, or find_text for "
+                                      '"thank" / "success"), then call done and say what it shows, or that it showed no '
+                                      "confirmation.\n" + result)
         elif wants_submit:
             report.append("Not submitted, because of the ✗ / missing / error lines above: fix only those (fill_form "
                           "with just them, and submit), or ask_user for what's missing.")

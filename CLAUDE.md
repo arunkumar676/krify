@@ -69,9 +69,9 @@ The agent is split by what each part does; extension files mirror the same names
 | Folder | What it holds |
 |---|---|
 | `agent/` | `loop.py`: `Agent` (`__init__`, `run()`'s dispatch, `stop_looping`); `state.py`: `TaskState` |
-| `context/` | what the AI sees: `prompt.py`, `pageview.py`, `understand.py` (planner), `router.py` (cheap-model gate), `view.py` (`look`/`page_view`/`make_plan`), `header.py`, `element_list.py`, `sites.py` |
+| `context/` | what the AI sees: `prompt.py`, `pageview.py`, `understand.py` (planner), `router.py` (cheap-model gate), `followup.py` (`previous_for`), `view.py` (`look`/`page_view`/`make_plan`), `header.py`, `element_list.py`, `sites.py` |
 | `tools/` | `schemas.py` (`TOOLS`), `ops.py` (op-name sets, batch rules), `describe.py`, `actions.py` (`do_action`, `run_batch`, sheet reads), `sheets.py` (CSV → DuckDB) |
-| `guardrails/` | before a step runs: `safety.py`, `element_match.py` (`wrong_element`), `forms.py` (`required_empty`, `track_form_edit`, `form_not_sent`), `permission.py` (`ask_permission`, `leave_guard`, `cells_in_the_way`), `progress.py` (stuck/repeat/loop detection, scroll limits) |
+| `guardrails/` | before a step runs: `safety.py`, `element_match.py` (`wrong_element`), `forms.py` (`required_empty`, `track_form_edit`, `form_not_sent`), `permission.py` (`ask_permission`, `leave_guard`, `cells_in_the_way`), `progress.py` (stuck/repeat/loop detection, scroll limits), `login.py` (login walls, saved logins: see *Signing in* below) |
 | `verification/` | before an answer goes out: `facts.py`, `claims.py` (claims + handoff), `filters.py`, `ui_state.py`, `changes.py` (did a click work) |
 | `memory/` | `transcript.py`: token trimming of the chat (`add_with_page`, `add_screen_read`, `reset`, …) |
 | `output/` | `answer.py` (`finish`, `end_task`), `text_reply.py` (`clean_text_reply`) |
@@ -97,11 +97,11 @@ this install's recorded calls only (History rows and their saved totals stay; th
 
 The rules are category blocks. `ALWAYS` blocks (core, navigation with basic tools, dropdowns, filtered lists, answers,
 facts, safety) are always sent; a block about an optional tool group (`BY_GROUP`: forms, tabs, sheets, mouse, look,
-lists, media – same names and order as `TOOL_GROUPS`) is sent exactly when that group's tools are. `system_prompt(groups)`
+lists, media, login – same names and order as `TOOL_GROUPS`) is sent exactly when that group's tools are. `system_prompt(groups)`
 takes `Agent.tool_groups` (`None` = every block) and `Agent.refresh_system()` rebuilds `messages[0]` whenever
 `tool_groups` changes (in `run()`, when `page_groups()` adds one, and in `more_tools`) – the tool list changes at
 the same moment, so no extra prompt-cache miss. A rule must never name a tool that isn't sent: put a sentence that
-names a tool in that tool's group block. `checks/prompt_check.py` enforces this for all 128 group combinations (×2 for topics).
+names a tool in that tool's group block. `checks/prompt_check.py` enforces this for all 256 group combinations (×2 for topics).
 Besides tool groups there are **topic blocks** (`TOPICS` in `prompt.py`; today only `shopping`: the exact-product,
 versions-and-prices and listed-price rules inside the Facts section). `system_prompt(groups, topics)` sends one
 when the task's words (`task_topics`) or the page (`page_topics`: a currency sign + number) call for it; `Agent.topics`
@@ -137,8 +137,17 @@ Before any of that, `run()` calls `try_gate()` (`output/answer.py`, logic in `co
 new message (not one answering `ask_user`): one tool-less request to a cheap model (`ROUTER_MODEL`, default
 `groq:openai/gpt-oss-20b`, else `gemini-flash-lite`) that replies `chat` / `answer` / `task`. `chat` and `answer`
 (greetings, "who are you", timeless general knowledge) are answered by the cheap model itself and the task ends
-there – no page view, planner or agent call; `task` hands the unchanged message to the loop. It is fail-open:
+there – no page view, planner or agent call; `task` hands the unchanged message to the loop. For a `task` the same reply also carries a difficulty estimate, `level`
+(`easy` / `medium` / `tough`, read by `parse_level` in `router.py`; a guess from the sentence alone, the gate never sees the page):
+`try_gate` sends it to the side panel as `{"type": "level", "text"}` (a badge before the plan), keeps it in `Agent.task_level`
+and saves it on `Task.level` (History rows and the LLM report show it, so the estimate can be compared with the task's real
+calls/tokens). A missing or unknown level shows nothing and can never change what happens to the message; chat/answer replies get
+none. It is fail-open:
 no cheap model/key, cooling down, error, 8 s timeout, unreadable, empty or >1200-char reply all mean `task`.
+Neither the gate nor the planner is shown the previous task unless the new message looks like a follow-up
+(`previous_for` in `context/followup.py`: a pointer word such as it/that/same/again/also/there/now, or 1–2 words; at most
+200 characters). Their prompts already said "use it only if the task points back to it", but the models didn't obey: a YouTube
+request after a contact-form task was planned as that form, and got the form's tool groups. `checks/followup_check.py` asserts it.
 Gate calls are labelled `router` in the LLM report. `ROUTER=0` turns it off. `checks/replay.py` turns it off
 unless a scenario scripts `gates=[...]` (`.env` may hold real keys).
 
@@ -154,6 +163,13 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   `ask_user`) starts from a digest of the chat's earlier tasks (`forget_old_tasks`, entries from `remember_task` in
   `end_task`), so a request's size doesn't grow with the chat. `state.notes` (from the `note` tool) are what survive
   long-term and get re-injected via `header()` (`context/header.py`) on every page view.
+- **A page the extension can't read** (`page_view()` returns `[Current page] (can't read it: <error>)`, e.g. a content-script bug):
+  every page view is recorded in `state.views`, and `check_unreadable()` (`guardrails/progress.py`, run at the top of every step)
+  ends the task as an `error` – with a "reload the extension and the page" message – once two steps in a row had no
+  readable view. A step counts once however many views it made, a good view resets the count, and a step with no view
+  changes nothing (a task may start on a page the extension can't read, such as a new tab, and `open_url` first). Such a view
+  is never collapsed to "[Page unchanged…]" (`CANT_READ` in `context/delta.py`). Without this, a broken extension made the model
+  search blind, field by field: 24 requests / 95k tokens for one form.
 - **Stuck/repeat detection** (`guardrails/progress.py`): `check_progress` (5 non-progress steps → nudge) and `check_repeat`
   (same op+args 3× in 6 steps with no page change → nudge) inject warning text into the tool result
   rather than failing — the model is expected to self-correct. `check_loop` keeps a short trail of
@@ -187,8 +203,13 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   field by name on a fresh page view (numbers may shift), fills it through `do_action` (all guards and Allow/Block
   still apply; a disabled dependent dropdown is retried briefly), then reads the form back and checks every value
   in code. Submit is clicked only if all are ✓, no required field is empty and the page shows no error; a clear
-  success after it ends the task with no further AI call (`then_done=false` to go on). Anything else goes back to
-  the AI as one ✓/✗ report plus the page. The planner plans a form as one step (`understand.py`).
+  success after it ends the task with no further AI call (`then_done=false` to go on). `after_submit()` reads the outcome:
+  `ok` (a success message, a new address, or the form is gone), `failed` (the page's own errors), `cleared` (no message,
+  but every field we filled is reset – what most sites do once they have sent a form: the task ends with a summary that
+  says it cleared and that no confirmation was shown) or `unsure` (told not to submit again; look at the page, then done).
+  A form already submitted with the same values (`state.submitted`, `submit_key`) is refused a second time unless the first
+  was reported `failed` – so an unclear result can't send it twice; different values (a second record) are fine.
+  Anything else goes back to the AI as one ✓/✗ report plus the page. The planner plans a form as one step (`understand.py`).
 - **Answer format**: the prompt and the `done` tool ask for a one-line answer, then 3+ items as
   `- item` / `1. item` lines; `formatText()` in `sidepanel.js` (escape first) renders those as lists.
 - **Plan approval**: the planner (`make_plan`) always writes a plan, but the user only has to approve it when
@@ -257,6 +278,15 @@ only short-term rate-limited, and only reaches for `backup` models once strong o
 while. `_blocked_until`/`_blocked_why` (in-memory, per-process) track cooldowns learned from
 provider errors; `llm/usage.py` persists daily token/request counts and learned daily limits to the
 database so the side panel's model picker can show "64% used" next to each model.
+
+A malformed tool call (Groq `tool_use_failed`; mostly gpt-oss writing its answer under a made-up tool name such as `none` /
+`answer` / `name=done`, or as prose where the JSON arguments belong) is handled in `_try_model` before anything else.
+Groq sends the raw output back as `failed_generation`; `llm/salvage.py` turns the shapes it is sure about into a normal
+reply: a `done` / `ask_user` call, or a plain-text message that the loop's plain-text path checks like any other answer
+(recorded as status `salvaged`, 0 tokens, no retry). Anything else is asked again with a different temperature
+(`BROKEN_RETRY_TEMPS` in `config.py`: attempt 0 unchanged, then 0.3, then 0.1 – the same request tends to fail the same
+way) and after three failures the model is skipped for 30 s. The raw output is kept in the LLM report's error text.
+`checks/salvage_check.py` (run by `checks/run.py`) asserts the shapes and the retry temperatures.
 
 ### Google Sheets (read path vs. edit path)
 
@@ -331,9 +361,52 @@ for a smaller `depth` or a narrower `ref` rather than silently truncating.
 in whatever tab is currently active, new tabs opened by Krify (or `target="_blank"` links followed
 from its tab) are added to the set, and `close_tab` refuses to close a tab Krify didn't open itself.
 
+### Signing in: login walls and saved logins (`guardrails/login.py`, `extension/tools/logins.js`)
+
+The rule everything here follows from: **a password never goes through the AI.** What is typed in the task box goes
+to the model provider (Groq/Gemini/OpenRouter), into `Task.text` (the history) and into the LLM report, so none of those may
+ever hold one. Two ways past a sign-in, neither of which needs the password in the chat:
+
+- **Hand-off to the user (`ask_user` with `login=true`).** `content.js` `loginWall()` finds "this database is for members" /
+  "please log in to view" in the page's own text (not in the nav, header, footer, links or buttons, where "For members" is just a
+  label) and sends it as `page.wall`; `pageview.py` shows a `🔒 LOGIN WALL "…" – sign-in: [n] "Login"` line and `state.login_wall`
+  holds it. `check_login_wall` sends a `done` ("no data found") back once while the wall shows – the data is behind the login, not
+  missing. The AI asks `ask_user(question, login=true)` (or, on a wall / sign-in page, any question worded as "please sign in" –
+  `is_login_ask`, which also skips `check_handoff`'s "you can do that yourself"); `finish` then sends `{"type": "ask_login"}`
+  instead of `ask`, and the side panel shows **✅ I've signed in – continue** (it sends that sentence as the answer: a normal
+  `ask_user` continuation). The panel brings the agent's tab to the front first (`showAgentTab`).
+- **Saved logins (`saved_login` tool, `login` group).** The user saves site + username + password in the side panel (**🔑 Saved
+  logins**, `chrome.storage.local["logins"]`, this browser only; not encrypted on disk, like all extension storage). The
+  server is only told WHICH SITES have one (`logins: [site…]` in each `task` message → `Agent.saved_logins`, matched to the page
+  by `saved_login_for`: the site or a parent domain) – never a username or password. When a saved login covers the page and
+  the page asks for a sign-in, `page_groups()` adds the `login` group (the tool is not sent otherwise) and `look()` appends a
+  `🔑 Krify has a saved login for …` line. `saved_login` takes **no arguments**: the extension (`operations.js`
+  `saved_login`) takes the site from the tab's own address – so a page that talks the AI into calling it can only get its own
+  site's login typed into its own form – and calls `fillLogin` in the content script, which types into the visible
+  username + password boxes (or only the username on a two-step page, and only inside a sign-in area – never a newsletter
+  box), presses the sign-in button (not "Create account"), and returns text without the values. It is an `Accounts` action
+  (Allow/Block every time) and at most `MAX_TRIES` (2) per site per task; the third is refused and the AI is told to hand off.
+  Main frame only: an embedded frame's sign-in box never gets this site's login. Not on Google Docs/Sheets.
+- **Never in the chat.** The side panel refuses to send a task that looks like "password: …" / "password is …"
+  (`PASSWORD_IN_TEXT` in `sidepanel.js`; it points to Saved logins). `check_password_ask` sends back (once) an `ask_user` that
+  asks the user to give a password ("what is your password?"); "type it into the page yourself" and `login=true` are fine. Text
+  typed into a password/card/OTP box shows as `••••` in the step text and the Allow/Block prompt (`_secret` in `do_action`,
+  `safety.is_private_field`).
+- **Masking.** `content.js` `isSecret()` (a password box – also one a "show password" toggle turned into type=text – or any
+  box `fillLogin` filled, marked `data-krify-secret`, so the username is hidden too) makes `describe()` and the `[Form]` checklist
+  show `••••`. Before this, only the `[Form]` checklist hid a password: the element line showed `(value: "…")`, so a typed
+  password reached the AI in the next page view. `hide_secrets()` repeats it on the server (for an older extension build);
+  `pageview.render` and the flat `get_elements` path both use it.
+
+Limits: OTP, captcha, passkeys and SSO ("Sign in with Google") can't be saved – they use the hand-off. Anything the site itself
+shows after sign-in (a "Welcome, Name" line) is page content and is seen as usual. Tests: `checks/login_check.py` (rules, the 5
+replay scenarios, and that no password value reaches anything sent to the AI or shown in the panel) and
+`checks/login_js_check.py` (the real `content.js` in headless Chrome: fills the right boxes, presses the right button, hides
+the values; skipped without Chrome).
+
 ### Database (`backend/app/db.py`)
 
 Single SQLite file `backend/krify.db` (gitignored, created automatically) via SQLModel: `Task`/`Step`
-tables back task history (`history.py`), `Usage`/`Limit` tables back per-model-per-day quota tracking
+tables back task history (`history.py`; `Task.level` = the gate's difficulty estimate, `""` = none), `Usage`/`Limit` tables back per-model-per-day quota tracking
 (`llm/usage.py`, which also one-time-imports a legacy `usage.json` if present). Swapping to Postgres
 later is meant to be just changing `DATABASE_URL`.

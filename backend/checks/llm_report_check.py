@@ -101,3 +101,26 @@ assert report.totals(running)[0] == 2, "the running task keeps its calls"
 assert any(i["id"] == mine for i in history.recent("client-1")), "History rows stay"
 assert report.clear("client-1", keep_task_id=running) == 0 and report.clear("nobody") == 0
 print("ok: clear")
+
+# The gate's difficulty estimate (easy / medium / tough): none until the gate gives one, then saved on the task,
+# listed in History and shown in the report. An old database without the column gets it added.
+rated = history.start_task("compare laptops on amazon and flipkart", "groq:a", "client-3")
+plain = history.start_task("sign in", "groq:a", "client-3")
+assert report.task_report(rated, "client-3")["task"]["level"] == "", "no estimate until the gate gives one"
+history.set_level(rated, "tough")
+history.set_level(99999, "easy")  # no such task: ignored, no error
+r = report.task_report(rated, "client-3")
+assert r["task"]["level"] == "tough"
+assert "Gate's difficulty estimate:** tough" in report.task_report_markdown(r)
+assert "difficulty" not in report.task_report_markdown(report.task_report(plain, "client-3"))
+levels = {i["text"]: i["level"] for i in history.recent("client-3")}
+assert levels == {"compare laptops on amazon and flipkart": "tough", "sign in": ""}, levels
+from app import db  # noqa: E402
+
+with db.engine.begin() as conn:
+    conn.exec_driver_sql("ALTER TABLE task DROP COLUMN level")  # what a database made before this column looks like
+db._add_missing_columns()
+assert {i["level"] for i in history.recent("client-3")} == {""}, "old rows read as 'no estimate'"
+history.set_level(rated, "easy")
+assert history.recent("client-3")[1]["level"] == "easy", "the new column works"
+print("ok: difficulty level saved, listed, reported, migrated")

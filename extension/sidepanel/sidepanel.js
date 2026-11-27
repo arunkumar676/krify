@@ -1,9 +1,10 @@
 import { currentLocation, initLocation } from "./location.js";
 import { beginTask, resetTabs, runOperation, setWorking, showAgentTab, showMyTab } from "../tools/operations.js";
+import { allLogins, maskUser, removeLogin, saveLogin, savedSites, siteOf } from "../tools/logins.js";
 
 // The Krify server: the shared office server by default. Each person can change it under
 // side panel → Server (e.g. 127.0.0.1 to use a server running on their own PC).
-const DEFAULT_SERVER = "ws://10.10.2.125:8765/ws";
+const DEFAULT_SERVER = "ws://10.10.2.64:8765/ws";
 const DEFAULT_PORT = 8765;
 let serverUrl = DEFAULT_SERVER;
 
@@ -11,6 +12,13 @@ let serverUrl = DEFAULT_SERVER;
 // picker's "64% used" / "18k tokens today", the AI view's "≈ N tokens"). The server still counts them.
 // Set to true to show them again.
 const SHOW_TOKENS = false;
+
+// How hard the gate (backend/app/context/router.py) estimates a task to be: sent as {"type": "level", "text"}.
+const LEVEL = {
+  easy: { icon: "🟢", name: "Easy" },
+  medium: { icon: "🟡", name: "Medium" },
+  tough: { icon: "🔴", name: "Tough" },
+};
 
 const $ = (id) => document.getElementById(id);
 const logEl = $("log");
@@ -163,6 +171,9 @@ async function connect() {
       case "plan_review":
         showPlanReview(msg.id, msg.steps);
         break;
+      case "level": // the gate's difficulty estimate of this task (backend/app/context/router.py)
+        if (LEVEL[msg.text]) addEntry(`level ${msg.text}`, `${LEVEL[msg.text].icon} ${LEVEL[msg.text].name} task (estimate)`);
+        break;
       case "step":
         addEntry("step", msg.text);
         break;
@@ -176,6 +187,9 @@ async function connect() {
         setBusy(false);
         showMyTab();
         taskInput.focus();
+        break;
+      case "ask_login": // the page needs the user to sign in (backend/app/guardrails/login.py)
+        await showLoginAsk(msg.text);
         break;
       case "stopped":
         // Any open Allow / Block question, or plan review, no longer matters.
@@ -303,14 +317,54 @@ function send(msg) {
 
 // ---------- task box ----------
 
+// Whatever is typed in the task box goes to an AI model's provider and is kept in the task history, so a password
+// must never be typed here. "password: abc123", "my password is hunter2" … is caught before it leaves this panel
+// ("password is wrong" is not a password).
+const PASSWORD_IN_TEXT = /\b(password|passwd|passcode|pwd)\b\s*(?:[:=]|\bis\b)\s*(?!(?:wrong|incorrect|invalid|required|missing|empty|blank|saved|same|not|the|my|your|a|an|here|hidden|too|correct|right|changed)\b)\S{3,}/i;
+
 async function start() {
   const text = taskInput.value.trim();
   if (!text || startBtn.disabled) return;
-  addEntry("user", text);
+  if (PASSWORD_IN_TEXT.test(text)) {
+    addEntry("error", "🔒 That looks like it contains a password, so it was NOT sent: what you type here goes to an AI " +
+      "model and is kept in your history. Save the login under 🔑 Saved logins (Krify types it into the page itself and " +
+      "the AI never sees it), or sign in on the page yourself and tell Krify to continue.");
+    $("loginsBox").open = true;
+    return;
+  }
   taskInput.value = "";
+  await sendTask(text);
+}
+
+async function sendTask(text) {
+  addEntry("user", text);
   await beginTask(); // Krify works in the tab you're looking at
   setBusy(true);
-  send({ type: "task", text, model: selectedModel, location: currentLocation() });
+  // `logins`: only WHICH sites have a saved login, so the AI can be told one exists – never a username or password.
+  send({ type: "task", text, model: selectedModel, location: currentLocation(), logins: await savedSites() });
+}
+
+// The page needs the user to sign in (the AI asked with ask_user login=true). Krify never asks for the password in
+// the chat: sign in on the page yourself, then press the button and Krify carries on from there.
+async function showLoginAsk(text) {
+  await showAgentTab(); // the tab to sign in on (works only while the task is still marked as working)
+  setBusy(false);
+  logEl.querySelector(".hint")?.remove();
+  const box = document.createElement("div");
+  box.className = "entry ask login";
+  const question = document.createElement("div");
+  question.innerHTML = formatText(`🔒 ${text}`);
+  const go = document.createElement("button");
+  go.className = "go";
+  go.textContent = "✅ I've signed in – continue";
+  go.onclick = async () => {
+    if (startBtn.disabled) return; // not connected
+    go.remove();
+    await sendTask("I've signed in – continue.");
+  };
+  box.append(question, go);
+  logEl.append(box);
+  logEl.scrollTop = logEl.scrollHeight;
 }
 
 // ---------- model picker (list comes from the server, choice is remembered) ----------
@@ -422,7 +476,9 @@ function showHistory(items) {
     task.textContent = `${STATUS_ICON[item.status] || "•"} ${item.text}`;
     const when = document.createElement("span");
     when.className = "when";
-    when.textContent = timeAgo(item.created_at);
+    const level = LEVEL[item.level];
+    when.textContent = (level ? `${level.icon} ` : "") + timeAgo(item.created_at);
+    if (level) when.title = `${level.name} task (the gate's estimate)`;
     top.append(task, when);
 
     const bottom = document.createElement("div");
@@ -563,7 +619,8 @@ function showReport(msg) {
   const { task, totals: t, by_model, calls } = msg.report;
   if (msg.cleared != null) reportBody.append(el("div", `Cleared ${msg.cleared} recorded LLM call(s).`, "muted"));
   $("reportTitle").textContent = `📊 LLM report – task ${task.id}`;
-  reportBody.append(el("div", `${STATUS_ICON[task.status] || "•"} ${task.text}`));
+  const level = LEVEL[task.level];
+  reportBody.append(el("div", `${STATUS_ICON[task.status] || "•"} ${task.text}${level ? ` · ${level.icon} ${level.name} (estimate)` : ""}`));
   const cards = el("div", null, "report-cards");
   [
     [t.calls, `LLM calls (${t.ok} ok, ${t.failed} failed)`],
@@ -811,5 +868,48 @@ $("serverSave").onclick = async () => {
 serverInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("serverSave").click();
 });
+
+// ---------- saved logins (tools/logins.js) ----------
+const loginList = $("loginList");
+const loginNote = $("loginNote");
+
+async function showLogins() {
+  const logins = await allLogins();
+  const sites = Object.keys(logins).sort();
+  loginList.replaceChildren(...sites.map((site) => {
+    const li = document.createElement("li");
+    const name = el("span", site, "site");
+    const who = el("span", maskUser(logins[site].username), "who");
+    const del = el("button", "🗑 Remove", "small");
+    del.type = "button";
+    del.onclick = async () => {
+      await removeLogin(site);
+      loginNote.textContent = `Removed the login for ${site}.`;
+      showLogins();
+    };
+    li.append(name, who, del);
+    return li;
+  }));
+  if (!sites.length && !loginNote.textContent) loginNote.textContent = "No saved logins yet."; // (not over "Removed …")
+}
+
+$("loginUseSite").onclick = async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  $("loginSite").value = siteOf(tab?.url);
+};
+
+$("loginSave").onclick = async () => {
+  try {
+    const site = await saveLogin($("loginSite").value, $("loginUser").value.trim(), $("loginPass").value);
+    $("loginUser").value = "";
+    $("loginPass").value = "";
+    loginNote.textContent = `Saved the login for ${site}. Krify can use it when that site asks you to sign in.`;
+    await showLogins();
+  } catch (err) {
+    loginNote.textContent = err.message;
+  }
+};
+
+showLogins();
 
 connect();

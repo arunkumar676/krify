@@ -15,7 +15,8 @@ def describe(name, args):
         case "hover": return f"👆 Hover over [{args.get('element')}]"
         case "type":
             enter = " + Enter" if args.get("submit") else ""
-            return f"⌨️ Type \"{args.get('text')}\" into [{args.get('element')}]{enter}"
+            text = "••••" if args.get("_secret") else args.get("text")  # a password box: never shown (see do_action)
+            return f"⌨️ Type \"{text}\" into [{args.get('element')}]{enter}"
         case "press_key":
             times = f" × {args.get('repeat')}" if str(args.get("repeat") or 1) not in ("1", "0") else ""
             return f"⌨️ Press {args.get('key')}{times}"
@@ -32,6 +33,7 @@ def describe(name, args):
         case "go_back": return "⬅️ Go back"
         case "reload": return "🔄 Reload"
         case "wait": return f"⏳ Wait {args.get('seconds')}s"
+        case "saved_login": return f"🔑 Sign in with the saved login for {args.get('site') or 'this site'}"
         case "get_page_info" | "get_elements": return "👀 Look at the page"
         case "find_elements": return f"🔎 Looking for \"{args.get('query')}\""
         case "find_text": return f"🔎 Searching the page for \"{args.get('query')}\""

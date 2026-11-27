@@ -685,6 +685,14 @@ if (!window.__krify) {
   // Does the field hold a value? → { filled, value }. A custom dropdown's text is its chosen value,
   // or a prompt ("Select a contact", "--", "None") while nothing is chosen.
   const EMPTY_TEXT = /^\s*(-+|—|none|please (select|choose).*|search\.*)?\s*$/i;
+
+  // A box that holds a secret. What is in it is never shown to the AI (it goes to an outside server): a
+  // password box – also while a "show password" toggle has turned it into type=text – and any box Krify
+  // filled from the user's saved login (fillLogin marks it), which includes the username.
+  function isSecret(el) {
+    return el.type === "password" || el.hasAttribute?.("data-krify-secret") || /password/i.test(el.autocomplete || "");
+  }
+
   function filledState(el) {
     const short = (t) => keep(t || "", 30);
     const tag = el.tagName;
@@ -699,7 +707,7 @@ if (!window.__krify) {
       return { filled: !!on, value: on ? short(labelOf(on)) : "" };
     }
     if (tag === "INPUT" && el.type === "file") return { filled: el.files?.length > 0, value: short(el.files?.[0]?.name) };
-    if (tag === "INPUT" && el.type === "password") return { filled: !!el.value, value: el.value ? "••••" : "" };
+    if ((tag === "INPUT" || tag === "TEXTAREA") && isSecret(el)) return { filled: !!el.value, value: el.value ? "••••" : "" };
     if (tag === "INPUT" || tag === "TEXTAREA") return { filled: el.value.trim() !== "", value: short(el.value) };
     const text = keep(el.innerText || el.textContent || "", 60);
     const empty = !text || PROMPT_TEXT.test(text) || EMPTY_TEXT.test(text) || text === el.getAttribute("placeholder");
@@ -856,7 +864,7 @@ if (!window.__krify) {
       const type = tag === "textarea" ? "textarea" : `input ${el.type || "text"}`;
       if (el.type === "checkbox" || el.type === "radio") return `${type} "${label}" (${el.checked ? "checked" : "unchecked"})`;
       if (buttonInputText(el) || /^(submit|button|reset|image)$/.test(el.type)) return `${type} "${label}"`; // a button: its text is the label
-      return `${type} "${label}"` + (el.value ? ` (value: "${keep(el.value, 40)}")` : " (empty)");
+      return `${type} "${label}"` + (el.value ? ` (value: "${isSecret(el) ? "••••" : keep(el.value, 40)}")` : " (empty)");
     }
     // A table row that opens its record (before the dropdown check: a row may end in a chevron).
     if (isClickableRow(el)) return `row link "${label}"`;
@@ -1405,6 +1413,43 @@ if (!window.__krify) {
     return "";
   }
 
+  // "This database is for members", "Please log in to view": a notice that what the task wants is behind a
+  // sign-in. Matched in the page's own text only – not in menus, the header/footer, links, buttons or labels,
+  // where "For members" / "Member login" is just a link's name. The server shows it as a 🔒 LOGIN WALL line
+  // (pageview.py) and sends the AI to ask the user to sign in (or use their saved login) instead of answering
+  // "no data".
+  const LOGIN_WALL = new RegExp(
+    "\\b(" + [
+      "members?[- ]only",
+      "(for|to) (our |all |registered |paid |premium |existing )?(members|subscribers)( only)?",
+      "(available|reserved|restricted|exclusive|limited|open) (to|for) (our |all |registered |paid |premium |logged[- ]in )?(members|subscribers|users)",
+      "(log ?in|sign ?in|login|registration|subscription) (is )?(required|needed)",
+      "(please )?(log ?in|sign ?in|login|register|subscribe) (first )?to (view|see|access|read|download|continue|unlock|use|get)",
+      "you (must|need to|have to|should) (be )?(logged|signed)[- ]?in",
+      "you (must|need to|have to|should) (log|sign) ?in",
+      "only (available|visible|accessible) (to|for) (logged|signed)[- ]in",
+      "subscribers? only",
+    ].join("|") + ")\\b", "i");
+  const LOGIN_WALL_SKIP = "nav, header, footer, a, button, label, option, select, script, style, noscript, textarea, " +
+    "[role=navigation], [role=banner], [role=contentinfo], [role=button], [role=menu], [role=menuitem], [role=tab]";
+
+  function loginWall() {
+    if (!document.body) return "";
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let seen = 0;
+    for (let node = walker.nextNode(); node && seen < 5000; node = walker.nextNode(), seen++) {
+      const text = node.nodeValue;
+      if (text.length < 8 || text.length > 600 || !LOGIN_WALL.test(text)) continue;
+      const parent = node.parentElement;
+      if (!parent || parent.closest(LOGIN_WALL_SKIP) || !isRendered(parent)) continue;
+      // The whole sentence around a match split by <b>/<a> ("The database is <b>for members</b>").
+      const block = parent.closest("p, li, td, h1, h2, h3, h4, h5, div, section, article") || parent;
+      const sentence = block.textContent.replace(/\s+/g, " ").trim();
+      return clean(sentence.length <= 300 ? sentence : text.replace(/\s+/g, " ").trim(), 140);
+    }
+    return "";
+  }
+
   // A rough page type, as a hint to the AI (never used for decisions in code).
   function pageType(cardCount, numbered, results) {
     const url = location.href;
@@ -1525,7 +1570,9 @@ if (!window.__krify) {
     return { action: watch.marked, added: cut(added), changed: cut(changed), removed: cut(removed), texts: cut(texts.slice(0, 20)) };
   }
 
-  function buildPageModel(start, max) {
+  // restart: start watching the page for changes from this model (getPageModel passes false when it waits for a
+  // late change and restarts the watch itself once, after the last model it builds).
+  function buildPageModel(start, max, restart = true) {
     const { numbered, hasPopup, lastId, partial } = numberElements(start, max, true);
 
     // Sections enclosing a node, outermost first (memoised: siblings share their ancestors' work).
@@ -1825,6 +1872,7 @@ if (!window.__krify) {
         results,
         scrollY: Math.round(scrollY),
         scrollMax: Math.max(0, doc.scrollHeight - innerHeight),
+        wall: window === top ? loginWall() : "", // the page says its content is for signed-in users (see loginWall)
         width: Math.round(innerWidth), // to tell a left sidebar / right column from the main area
         summary: window === top ? pageSummary() : "",
         facts: window === top ? seoFacts(pageType(mainCards || cards.length, numbered, results)) : [],
@@ -2768,6 +2816,77 @@ if (!window.__krify) {
     describeId(id) {
       const el = listed.get(String(id)) || document.querySelector(`[data-krify-id="${id}"]`); // listed: also inside components
       return el ? describe(el) : "";
+    },
+
+    // Sign in with the login the user saved in Krify (extension/tools/logins.js). The extension hands the
+    // values in; they are typed into the page and NEVER returned, logged or put in an error, so the AI that
+    // drives Krify never sees them (and the boxes are marked data-krify-secret, which describe() hides too).
+    // Fills what is on screen – username + password, or just one of them on a two-step sign-in page – then
+    // presses the sign-in button. This page only, never an embedded frame: another site's sign-in box must
+    // not receive this site's login.
+    async fillLogin(username, password) {
+      const usable = (el) => isRendered(el) && !el.disabled && !el.readOnly;
+      const TEXTISH = "input:not([type]), input[type=text], input[type=email], input[type=tel], input[type=number]";
+      const passBox = deepAll("input[type=password]").find(usable) || null;
+      let userBox = null;
+      if (passBox) {
+        // The nearest text box before the password box (in its form, else on the page).
+        userBox = deepAll(TEXTISH, passBox.form || document)
+          .filter((b) => usable(b) && b.compareDocumentPosition(passBox) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1) || null;
+      } else {
+        // A two-step sign-in asks for the username first. Only a box that really sits in a sign-in area counts:
+        // the saved email must never be typed into a newsletter or contact form.
+        const named = /user|e-?mail|login|log-in|sign-?in|account|member|phone|mobile|identifier/i;
+        userBox = deepAll(TEXTISH).filter(usable).find((b) => {
+          const area = b.form || b.closest("[role=dialog], dialog");
+          const inSignIn = area && /log ?in|sign ?in|login/i.test((area.innerText || "").slice(0, 400));
+          const asks = named.test(`${b.name} ${b.id} ${b.autocomplete} ${b.placeholder} ${b.getAttribute("aria-label") || ""}`);
+          return inSignIn && asks && !(area && area.querySelector("textarea"));
+        }) || null;
+      }
+      if (!passBox && !userBox) {
+        throw new Error("No sign-in form on this page. Open the site's sign-in page first (click its Login link), then call saved_login again.");
+      }
+
+      const setValue = async (el, value) => {
+        el.scrollIntoView({ block: "center" });
+        el.focus();
+        if (this.animate) glow(el);
+        // The native setter, so sites built with React/Vue notice the change.
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        el.setAttribute("data-krify-secret", "1");
+        await sleep(120);
+      };
+      const filled = [];
+      if (userBox) {
+        await setValue(userBox, username);
+        filled.push("the username");
+      }
+      if (passBox) {
+        await setValue(passBox, password);
+        filled.push("the password");
+      }
+
+      // The button that signs in: one that says so, else the form's own default button, else next/continue.
+      const field = passBox || userBox;
+      const area = field.form || field.closest("[role=dialog], dialog") || document;
+      const buttons = [...area.querySelectorAll("button, input[type=submit], input[type=button], [role=button]")].filter(usable);
+      const nameOf = (b) => (b.innerText || b.value || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+      const other = /sign ?up|register|create|forgot|reset|google|facebook|apple|microsoft|github|cancel/i;
+      const button = buttons.find((b) => /log ?in|sign ?in|login/i.test(nameOf(b)) && !other.test(nameOf(b)))
+        || (field.form && defaultButtonOf(field.form))
+        || buttons.find((b) => /^(continue|next|submit|proceed|enter)\b/i.test(nameOf(b)))
+        || null;
+      if (button) {
+        await sleep(150);
+        button.click();
+        return `Filled ${filled.join(" and ")} from the saved login and clicked "${nameOf(button) || "the form's button"}".`;
+      }
+      field.focus();
+      const pressed = await this.pressKey("Enter");
+      return `Filled ${filled.join(" and ")} from the saved login; ${pressed}`;
     },
 
     // Show Krify's cursor (and a click ripple) at a spot.

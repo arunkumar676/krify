@@ -1,5 +1,6 @@
-"""Talks to the AI providers. Retries broken replies, and switches model when one is out of
-free quota or unavailable. Prefers waiting a little for a strong model over using a backup one."""
+"""Talks to the AI providers. Takes what a model meant from a broken reply (llm/salvage.py) or asks again, and
+switches model when one is out of free quota or unavailable. Prefers waiting a little for a strong model over
+using a backup one."""
 
 import asyncio
 import logging
@@ -10,8 +11,9 @@ import time
 import openai
 from openai import AsyncOpenAI
 
-from app.config import MODELS, PROVIDERS, model_name, provider_of
+from app.config import BROKEN_RETRY_TEMPS, MODELS, PROVIDERS, model_name, provider_of
 from app.llm import report, usage
+from app.llm.salvage import describe, failed_generation, salvage
 
 log = logging.getLogger("krify")
 
@@ -88,7 +90,9 @@ async def _try_model(model, messages, tools, on_note, boost=False):
     provider = provider_of(model)
     chat = _for_provider(messages, provider)
     tool_args = {"tools": tools, "tool_choice": "auto"} if tools else {}  # no tools: a plain text reply
-    extra = {**MODELS[model]["extra"], **MODELS[model]["boost"]} if boost and MODELS[model].get("boost") else MODELS[model]["extra"]
+    base_extra = {**MODELS[model]["extra"], **MODELS[model]["boost"]} if boost and MODELS[model].get("boost") else MODELS[model]["extra"]
+    extra = base_extra  # what this attempt sends: asking again after a broken reply changes the temperature
+    tool_names = {t["function"]["name"] for t in tools or []}
     for attempt in range(3):
         started = time.monotonic()
         try:
@@ -116,11 +120,18 @@ async def _try_model(model, messages, tools, on_note, boost=False):
             reason = "limit reached"
         except openai.BadRequestError as err:
             broken = getattr(err, "code", None) in BROKEN_REPLY_CODES
+            raw = failed_generation(err)  # what the model actually wrote (Groq sends it back with the error)
+            saved = salvage(raw, tool_names) if broken else None
             _record(model, chat, tools, extra, boost, attempt, started,
-                    status="broken_reply" if broken else "rejected", error=err)
-            # Some models now and then produce a malformed tool call; asking again usually fixes it.
-            if getattr(err, "code", None) in BROKEN_REPLY_CODES and attempt < 2:
+                    status="salvaged" if saved else "broken_reply" if broken else "rejected", error=describe(err, raw))
+            if saved:  # its answer was in there, only in a shape Groq's parser refuses: no need to ask again
+                log.info("%s sent a broken reply; took what it meant to say from it", model)
+                return saved, 0  # an error response has no token usage
+            # Some models now and then produce a malformed tool call; asking again usually fixes it. The same
+            # request tends to fail the same way, so later attempts use a different temperature.
+            if broken and attempt < 2:
                 log.info("%s sent a broken reply, asking again", model)
+                extra = {**base_extra, "temperature": BROKEN_RETRY_TEMPS[attempt + 1]}
                 continue
             log.warning("%s rejected the request: %s", model, str(err.body)[:300])
             _blocked_until[model] = time.time() + 30

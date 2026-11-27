@@ -30,6 +30,7 @@ class Task(SQLModel, table=True):
     client: str = Field(default="", index=True)  # extension install that ran it ("" = before per-person history)
     model: str = ""
     status: str = "running"  # running | done | ask | stopped | error
+    level: str = ""  # the gate's difficulty estimate (easy | medium | tough) of a task that reached the agent; "" = none
     summary: str = ""
     tokens: int = 0
     prompt_tokens: int = 0  # of the tokens above: what was sent to the models
@@ -62,7 +63,7 @@ class LlmCall(SQLModel, table=True):
     attempt: int = 0  # in-place retry number on this model (0-2)
     boost: bool = False
     need_vision: bool = False  # legacy, always False: existing databases have this column as NOT NULL
-    status: str = "ok"  # ok | rate_limit | broken_reply | rejected | unavailable | error
+    status: str = "ok"  # ok | rate_limit | broken_reply | salvaged | rejected | unavailable | error
     error: str = ""
     prompt_tokens: int | None = None  # None = the provider didn't say
     completion_tokens: int | None = None
@@ -105,6 +106,8 @@ def _add_missing_columns():
         for name in ("prompt_tokens", "completion_tokens", "calls"):
             if name not in columns:
                 conn.exec_driver_sql(f"ALTER TABLE task ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
+        if "level" not in columns:
+            conn.exec_driver_sql("ALTER TABLE task ADD COLUMN level VARCHAR NOT NULL DEFAULT ''")
         if "cached_tokens" not in {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(llmcall)")}:
             conn.exec_driver_sql("ALTER TABLE llmcall ADD COLUMN cached_tokens INTEGER")
 

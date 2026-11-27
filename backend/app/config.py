@@ -49,6 +49,11 @@ def model_name(model_id):
 
 MODELS = {m: info for m, info in _ALL_MODELS.items() if os.getenv(PROVIDERS[provider_of(m)]["key"])}
 
+# Asking again after a broken reply (llm/client.py): the temperature of attempt 0 (unchanged, so None), 1 and 2.
+# The same request tends to fail the same way, and Groq's docs advise retrying with a changed temperature; lower
+# values make a made-up tool name less likely.
+BROKEN_RETRY_TEMPS = (None, 0.3, 0.1)
+
 MAX_STEPS = int(os.getenv("MAX_STEPS", "25"))  # safety limit per task
 # Structured page view (sections → items → elements with states, built by agent/pageview.py from
 # the extension's get_page_model). 0 = the old flat element list (get_elements).

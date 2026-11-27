@@ -74,7 +74,7 @@ def record_call(model, provider, attempt, messages, tools, extra, boost, duratio
     row = LlmCall(
         task_id=ctx["task_id"], step=ctx["step"], purpose=ctx.get("purpose") or ("agent_step" if tools else "planner"),
         duration_ms=duration_ms, model=model, provider=provider, attempt=attempt, boost=bool(boost),
-        status=status, error=str(error)[:500],
+        status=status, error=str(error)[:2000],
         message_count=len(messages), request_chars=_chars(request["messages"]) + request["tools_chars"],
         request_json=json.dumps(request, ensure_ascii=False, default=str),
     )
@@ -183,7 +183,7 @@ def task_report(task_id, client=None):
             return None
         rows = s.exec(select(LlmCall).where(LlmCall.task_id == task_id).order_by(LlmCall.seq)).all()
     return {
-        "task": {"id": task.id, "text": task.text, "status": task.status, "model": task.model,
+        "task": {"id": task.id, "text": task.text, "status": task.status, "model": task.model, "level": task.level,
                  "created_at": task.created_at.replace(tzinfo=datetime.timezone.utc).isoformat()},
         "totals": {
             "calls": len(rows), "ok": sum(r.status == "ok" for r in rows), "failed": sum(r.status != "ok" for r in rows),
@@ -213,7 +213,8 @@ def task_report_markdown(report):
     t, tot = report["task"], report["totals"]
     lines = [
         f"# LLM report – task {t['id']}", "", f"**Task:** {t['text']}", f"**Status:** {t['status']} · "
-        f"**Started:** {t['created_at']}", "",
+        f"**Started:** {t['created_at']}"
+        + (f" · **Gate's difficulty estimate:** {t['level']}" if t.get("level") else ""), "",
         "## Totals", "",
         f"- LLM calls: {tot['calls']} ({tot['ok']} ok, {tot['failed']} failed)",
         f"- Tokens: {_n(tot['total_tokens'])} total = {_n(tot['prompt_tokens'])} sent + {_n(tot['completion_tokens'])} received"

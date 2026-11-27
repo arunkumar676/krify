@@ -28,6 +28,9 @@ class TaskState:
     form_edit: dict | None = None  # {url, name}: a form Krify started filling and hasn't submitted yet
     leave_warned: set = field(default_factory=set)  # steps that would leave that form, refused once already
     text_urls: set = field(default_factory=set)  # addresses whose Unrestricted page text the AI got (VIEW_MODE=hybrid)
+    submitted: set = field(default_factory=set)  # forms fill_form submitted this task that the page didn't report as failed:
+    # (address, form name, the values) – the same values are not sent again (tools/form_fill.py submit_key)
+    login_tries: dict = field(default_factory=dict)  # site -> `saved_login` calls this task (guardrails/login.py MAX_TRIES)
 
     # ---- This run: reset every time the user sends a message.
     turn_start: int = 0  # len(actions) when the user's latest message came in
@@ -39,8 +42,14 @@ class TaskState:
     filter_check_failed: bool = False
     claim_check_failed: bool = False
     handoff_check_failed: bool = False
+    login_check_failed: bool = False  # a "nothing found" answer on a login wall was sent back once
+    password_check_failed: bool = False  # a question asking for a password in the chat was sent back once
+    ask_login: bool = False  # the question being sent hands the sign-in to the user (the panel shows a Continue button)
     ui_check_failed: bool = False
     page_status: str = ""  # the page's own [Status] line as of the last page view
+    views: list = field(default_factory=list)  # page views since the last step began: "" = read, else why not (check_unreadable)
+    unreadable_steps: int = 0  # steps in a row whose page views all failed (the extension can't read the page)
+    view_error: str = ""  # why the newest page view failed
     form: dict | None = None  # the form being filled in the latest view (pageview.View.form)
     submit_guarded: set = field(default_factory=set)  # (form name, empty fields) a Save click was already refused for
     current_url: str = ""
@@ -60,6 +69,8 @@ class TaskState:
     page_changes: dict | None = None  # what the last action changed on the page (+ / - / ~, verification/changes.py)  # long lists' items the view left out (pageview.get_records)
     open_list: tuple | None = None  # the open custom dropdown list in the latest view (pageview.View.open_list)
     unrestricted: bool = False  # the side panel's Unrestricted switch, as of the latest page view
+    login_wall: str = ""  # the page's notice that its content needs a sign-in ("for members"), as of the latest view
+    saved_login: str = ""  # the saved-login site that covers the latest page ("" = none; guardrails/login.py)
     current_title: str = ""
     last_typed_line: str = ""
 
@@ -79,6 +90,8 @@ class TaskState:
             self.seen = [task]  # numbers the user gave count as known
             self.form_edit, self.leave_warned = None, set()
             self.text_urls = set()
+            self.submitted = set()
+            self.login_tries = {}
         self.idle_steps = 0
         self.last_read = ""
         self.note_warnings = set()
@@ -87,8 +100,10 @@ class TaskState:
         self.filter_check_failed = False
         self.claim_check_failed = False
         self.handoff_check_failed = False
+        self.login_check_failed = self.password_check_failed = self.ask_login = False
         self.turn_start = len(self.actions)
         self.page_status = ""
+        self.views, self.unreadable_steps, self.view_error = [], 0, ""
         self.ui_check_failed = False
         self.current_url = ""
         self.scrolls = {}

@@ -4,12 +4,16 @@ import re
 
 from app.config import STRUCTURED_VIEW, VIEW_MODE
 from app.context import pageview
-from app.context.delta import PAGE_TEXT_REPEAT
+from app.context.delta import CANT_READ, PAGE_TEXT_REPEAT
 from app.context.element_list import ambiguity_hint
 from app.context.sites import is_sheet
 from app.context.understand import understand
+from app.guardrails.login import hide_secrets, saved_login_for
 from app.guardrails.safety import plan_needs_approval
 
+# A saved login exists for the site and the page asks for a sign-in (see guardrails/login.py).
+LOGIN_HINT = "\n🔑 Krify has a saved login for {site}: {first}call saved_login (you never see the username or password)."
+LOGIN_FIRST = "open the sign-in page (click its Login link), then "  # the page itself has no sign-in form yet
 SHEET_HINT = "[Google Sheet] Call read_text first to see the columns, then sheet_query with SQL."
 # Unrestricted mode: the whole page's text rides along with every page view (it's trimmed with it).
 PAGE_TEXT = ("\n[Page text] Unrestricted mode: all text on the page, top to bottom (paragraphs, tables, "
@@ -43,8 +47,10 @@ class ContextMixin:
             self.state.page_changes = view.changes
             elements, shown, status, hint = view.flat, view.text, view.status, view.hint
             open_list, form, full, inline_text = view.open_list, view.form, view.full, view.inline_text
+            self.state.login_wall = view.login_wall
         else:
-            elements = shown = await self.browser("get_elements", {})
+            elements = shown = hide_secrets(await self.browser("get_elements", {}))
+            self.state.login_wall = ""
             status = match.group(1) if (match := _STATUS_LINE.search(elements)) else ""
             hint = ambiguity_hint(elements)
         # The page view lists only elements (and item titles); plain text – paragraphs, a table with
@@ -63,6 +69,10 @@ class ContextMixin:
                 text += PAGE_TEXT.format(page_text)
         if is_sheet(info.get("url", "")):
             text = f"{SHEET_HINT}\n{text}"
+        # A saved login for this site (the side panel sent which sites have one): tell the AI when the page asks for it.
+        self.state.saved_login = saved_login_for(self.saved_logins, info.get("url", ""))
+        if self.state.saved_login and (self.state.login_wall or "input password" in elements):
+            text += LOGIN_HINT.format(site=self.state.saved_login, first="" if "input password" in elements else LOGIN_FIRST)
         tabs = f"[Tabs] {info['tabs']}\n" if info.get("tabs") else ""
         text = f"{tabs}[Current page] {info.get('title')} – {info.get('url')}\n{text}"
         return text, info, elements, status, hint, shown, open_list, form, full
@@ -73,7 +83,9 @@ class ContextMixin:
             (text, info, elements, self.state.page_status, hint, shown, self.state.open_list, self.state.form,
              self.state.unrestricted) = await self.look(self.state.text_urls if HYBRID else ())
         except Exception as err:
-            return f"[Current page] (can't read it: {err})"
+            self.state.views.append(str(err) or type(err).__name__)  # "" would mean "read": check_unreadable
+            return f"{CANT_READ}: {err})"
+        self.state.views.append("")
         # The safety and fact checks get the flat list of EVERY collected element, never just the
         # shortened view; item lines (titles, prices) count as read for the fact check.
         read = ([shown] if STRUCTURED_VIEW else []) + [elements]

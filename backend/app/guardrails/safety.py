@@ -48,6 +48,12 @@ def element_line(elements, element_id):
     return match.group(1) if match else ""
 
 
+def is_private_field(line):
+    """The element line is a box for private data (password, card number, OTP…): what is typed into it is never
+    shown in the side panel's step text or the Allow/Block prompt."""
+    return "input password" in line or bool(_find(PRIVATE_FIELDS, line))
+
+
 def visible_text(line):
     """Only the quoted labels/values of an element line, not its type.
     'input submit "Go" (value: "Go")' -> 'Go Go' (so a search box's "submit" type isn't risky)."""
@@ -71,6 +77,8 @@ def check(name, args, elements, last_typed_line="", url=""):
         return "Editing"
     if in_editor and name == "drag":
         return "Editing"  # dragging in a sheet/doc moves its content
+    if name == "saved_login":
+        return "Accounts"  # signs in with the user's saved login: always their Allow
     if name in ("click", "select_option"):
         line = element_line(elements, args.get("element"))
         # A clickable table row only opens its record; its label is the row's cell text ("Payment
@@ -87,7 +95,7 @@ def check(name, args, elements, last_typed_line="", url=""):
 
     elif name == "type":
         line = element_line(elements, args.get("element"))
-        if "input password" in line or _find(PRIVATE_FIELDS, line):
+        if is_private_field(line):
             return "Private data"
         if args.get("submit"):  # type + Enter in one step: same checks as pressing Enter
             return _enter_risk(elements, line, args.get("_enter"))

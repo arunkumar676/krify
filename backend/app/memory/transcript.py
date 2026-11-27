@@ -3,7 +3,7 @@ screen read per site and the newest few fact results stay in full; older tool re
 and earlier tasks to a short digest."""
 
 from app.config import VIEW_MODE
-from app.context.delta import MAX_DELTAS, PAGE_TEXT_FULL, REVERTED, UNCHANGED, same_view, view_delta
+from app.context.delta import CANT_READ, MAX_DELTAS, PAGE_TEXT_FULL, REVERTED, UNCHANGED, same_view, view_delta
 from app.context.header import header
 from app.context.sites import site_of
 
@@ -169,7 +169,7 @@ class MemoryMixin:
         header_now = header(self.state)
         resend = header_now != self.last_header  # the AI still holds the one it was sent last
         delta = None
-        if self.last_page is not None and same_view(page, self.last_page):
+        if self.last_page is not None and same_view(page, self.last_page) and not page.startswith(CANT_READ):
             delta = UNCHANGED
         elif (not full and self.view_base is not None and self.deltas < MAX_DELTAS
                 and self.state.current_url == self.view_url):
@@ -208,7 +208,7 @@ class MemoryMixin:
 
     def _add_page(self, message, text, page):
         """The whole page view goes out: older ones shrink, and this one becomes the one a delta is against."""
-        if page == self.last_page:  # nothing changed: don't send the same list again
+        if page == self.last_page and not page.startswith(CANT_READ):  # nothing changed: don't send the same list again
             message["content"] = f"{text}\n\n{header(self.state)}\n[Page unchanged since the last view.]"
             self.messages.append(message)
             return

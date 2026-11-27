@@ -266,6 +266,16 @@ for text in [
     show("router.parse", text, fn=router.parse)
 show("router.tail_of", "hi", "hello", fn=router.tail_of)
 show("router.tail_of", "q" * 400, "a" * 50, fn=router.tail_of)
+print("router LEVELS ->", fmt(router.LEVELS))
+for text in [
+    '{"kind": "task", "reply": "", "groups": [], "level": "easy"}',
+    '{"kind": "task", "level": " Medium "}',
+    'Sure: {"kind": "task", "level": "TOUGH"} done',
+    '{"kind": "task", "level": "extreme"}', '{"kind": "task", "level": ""}', '{"kind": "task", "level": 3}',
+    '{"kind": "task", "level": null}', '{"kind": "task"}', '{"level": "easy"}', '["easy"]', "easy",
+    '{"kind": "task", "level": "easy"', "", None,
+]:
+    show("router.parse_level", text, fn=router.parse_level)
 
 # ---------- prompt topics: which extra rule blocks a task / a page calls for ----------
 prompt = mod("app.context.prompt")

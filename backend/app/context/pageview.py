@@ -16,6 +16,8 @@ Try it on a saved page model:  uv run python -m app.context.pageview fixtures/am
 import json
 import re
 import sys
+
+from app.guardrails.login import hide_secrets
 from dataclasses import dataclass
 
 MAX_SHOWN = 100  # elements shown in restricted mode (the old flat list's cap)
@@ -51,6 +53,7 @@ class View:
     inline_text: bool = False  # the page's own text is already in the view, among the elements (Unrestricted)
     records: dict | None = None  # long lists' left-out items (list name → item lines), for get_records
     changes: dict | None = None  # what Krify's last action changed on the page (content.js watchDiff)
+    login_wall: str = ""  # the page's notice that its content needs a sign-in ("for members"), "" if none
 
 
 @dataclass
@@ -152,6 +155,7 @@ PLAIN_INPUTS = {"text", "search", ""}  # no need to say the type of an ordinary 
 KEEP_AS_IS = ("scrollable box ", "this embedded page")  # Krify's own lines: the AI is told how to use them
 _DESCRIPTION = re.compile(r'^(?P<head>[^"\n]*?)\s*"(?P<label>[^"\n]*)"(?P<rest>.*)$', re.S)
 _VALUE = re.compile(r'^\(value: "(?P<value>.*)"\)(?P<rest>.*)$', re.S)
+SIGN_IN = re.compile(r"\b(log ?in|sign ?in|login)\b", re.I)  # the label of a sign-in link/button (🔒 LOGIN WALL line)
 HOVER = " (shows on hover)"
 LONG_LABEL = 100  # a label longer than this (a clickable card's whole text) is cut to its first words –
 SHORT_LABEL = 60  # in Unrestricted mode its full text is shown as a text block next to it (content.js)
@@ -766,6 +770,9 @@ def render(model, focus=""):
             sections[(p, s)] = {**sec, "name": prefix + sec["name"]}
         for c, card in enumerate(page.get("cards") or []):
             cards[(p, c)] = card
+    for page in pages:  # (an older extension still sends a password box's value: it never goes on)
+        for el in page.get("elements") or []:
+            el["text"] = hide_secrets(el["text"])
     entries = _entries(pages)
     focused = {page["focused"] for page in pages if page.get("focused")}
     shown = _choose(entries, sections, focused, full)
@@ -785,6 +792,11 @@ def render(model, focus=""):
         alerts = [a for status in statuses for a in status.split(" | ") if a]
         more = f" | +{len(alerts) - MAX_ALERTS} more" if len(alerts) > MAX_ALERTS else ""
         lines.append("⚠ ALERTS  " + " | ".join(alerts[:MAX_ALERTS]) + more)
+    wall = str(info.get("wall") or "").strip()
+    if wall:  # the page says its content is for signed-in users: say so, and where the sign-in is
+        links = [f'[{e.el["id"]}] "{_label(e.el["text"])}"' for e in entries
+                 if SIGN_IN.search(_label(e.el["text"])) and not e.el["text"].startswith(("input", "textarea"))][:2]
+        lines.append(f'🔒 LOGIN WALL  "{wall}"' + (f" – sign-in: {', '.join(links)}" if links else ""))
     form = next((page["form"] for page in pages if page.get("form")), None)
     lines += form_lines(form, full)
 
@@ -923,7 +935,7 @@ def render(model, focus=""):
     return View("\n".join(lines), flat_lines(model), statuses[0] if statuses else "",
                 _ambiguity(entries, shown - behind), open_list, form, full,
                 inline_text=any(page.get("texts") for page in pages), records=records,
-                changes=pages[0].get("changes"))
+                changes=pages[0].get("changes"), login_wall=wall)
 
 
 # ---------- Unrestricted mode: the page's text, without what the view already says ----------

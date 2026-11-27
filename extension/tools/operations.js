@@ -2,6 +2,7 @@
 // and only sees/uses its own tabs: the one the task started in plus tabs it opened.
 
 import { detachAll, needsRealInput, realClick, realDrag, realKey, realMove, realType, resetRealInput } from "./realinput.js";
+import { loginFor, siteOf } from "./logins.js";
 import { isSheetUrl, sheetCsv } from "./sheets.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -617,6 +618,21 @@ export const operations = {
     return `Typed "${text}" into [${element}]${submit ? " and pressed Enter" : ""}`;
   },
 
+  // Sign in with the login the user saved for this site (side panel → 🔑 Saved logins). The username and password
+  // go from this extension's storage straight into the page: never through this function's result, so neither
+  // the Krify server nor any AI sees them. The site is the tab's own address – never something the AI names, so
+  // a page that talks the AI into calling this can only ever get ITS OWN site's login typed into ITS OWN form.
+  async saved_login() {
+    const tab = await currentTab();
+    if (needsRealInput(tab.url)) throw new Error("Saved logins can't be used on Google Docs / Sheets pages.");
+    const site = siteOf(tab.url);
+    const saved = site ? await loginFor(site) : null;
+    if (!saved) {
+      throw new Error(`There is no saved login for ${site || "this page"}. Ask the user to sign in themselves: ask_user with login=true.`);
+    }
+    return act("fillLogin", [saved.username, saved.password]);
+  },
+
   // Google Sheets: the selected cell and its formula bar text – live, no waiting for a save.
   async sheet_active_cell() {
     const tab = await currentTab();
@@ -699,7 +715,7 @@ export const operations = {
 };
 
 // Actions whose page changes the AI is told about (+ / - / ~ lines, content.js watchDiff).
-const MARKED_OPS = new Set(["click", "type", "press_key", "select_option", "hover", "drag", "type_here", "scroll"]);
+const MARKED_OPS = new Set(["click", "type", "press_key", "select_option", "hover", "drag", "type_here", "scroll", "saved_login"]);
 
 export async function runOperation(name, args = {}) {
   const op = operations[name];

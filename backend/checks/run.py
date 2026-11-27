@@ -26,7 +26,11 @@ JOBS = [  # (name, module, extra env)
 ]
 ASSERT_JOBS = [("llm_report", "checks.llm_report_check"),
                ("prompt_groups", "checks.prompt_check"),
-               ("view_delta", "checks.delta_check")]  # must exit 0; no golden file
+               ("view_delta", "checks.delta_check"),
+               ("salvage", "checks.salvage_check"),
+               ("followup", "checks.followup_check"),
+               ("login", "checks.login_check"),
+               ("login_js", "checks.login_js_check")]  # must exit 0; no golden file (login_js needs Chrome: skipped without)
 
 
 def main():
@@ -66,6 +70,8 @@ def main():
         if proc.returncode:
             print(f"✗ {name}: exit {proc.returncode}\n{(proc.stdout + proc.stderr)[-3000:]}")
             failed = True
+        elif proc.stdout.startswith("skip:"):  # e.g. no Chrome for the in-page check: say so, don't count it as passed
+            print(f"○ {name}: {proc.stdout.strip()}")
         else:
             print(f"✓ {name}: {len(proc.stdout.splitlines())} assertions groups passed")
     sys.exit(1 if failed or static.returncode else 0)
