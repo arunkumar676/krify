@@ -91,13 +91,20 @@ TOOLS = [
           "play, pause, speed (value e.g. 1.25), seek (value e.g. 3:05, 90, +10, -10), mute, unmute, status.",
           {"action": {"type": "string", "enum": ["play", "pause", "speed", "seek", "mute", "unmute", "status"]},
            "value": TEXT}, ["action"]),
+    _tool("read_article", "Read an article page (PAGE article: news, blog, docs) by numbered paragraphs, without "
+          "menus, ads or comments. No from/to: its outline – headings with their paragraph numbers (a short article "
+          "comes whole). from/to: those paragraphs. whole=true: all of it in one go (for a summary).",
+          {"from": {"type": "integer", "description": "first paragraph (pN)"},
+           "to": {"type": "integer", "description": "last paragraph (pN)"},
+           "whole": {"type": "boolean", "description": "true = the whole article (from `from` to the end)"}}),
     _tool("saved_login", "Sign in on this page with the login the user saved in Krify – you never see the username or "
           "password. Fills the sign-in form and clicks its button; a two-step sign-in (username, then password) "
           "needs it again for the next step."),
     _tool("more_tools", "Add tools you need but don't have: forms (fill_form, batch), tabs (new/switch/close tab), sheets "
           "(sheet_query, read_cells, go_to_cell, type_here), mouse (hover, drag), look (inspect), lists (get_records), "
-          "media (video), login (saved_login).",
-          {"group": {"type": "string", "enum": ["forms", "tabs", "sheets", "mouse", "look", "lists", "media", "login"]}}, ["group"]),
+          "media (video), reading (read_article), login (saved_login).",
+          {"group": {"type": "string", "enum": ["forms", "tabs", "sheets", "mouse", "look", "lists", "media", "reading",
+                                                "login"]}}, ["group"]),
     _tool("note", "Save a fact for later, e.g. 'Amazon: iPhone 16 128GB ₹69,900'.", {"text": TEXT}, ["text"]),
     _tool("done", "Task finished. summary = your answer to the user, in the answer format of the rules.",
           {"summary": TEXT}, ["summary"]),
@@ -120,6 +127,7 @@ TOOL_GROUPS = {
     "look": ["screenshot", "inspect"],
     "lists": ["get_records"],
     "media": ["video"],
+    "reading": ["read_article"],  # an article page (Agent.page_groups: the view's "PAGE  article" line)
     "login": ["saved_login"],  # only when the user saved a login for the site (Agent.page_groups)
 }
 GROUP_ORDER = list(TOOL_GROUPS)
@@ -142,6 +150,8 @@ TASK_WORDS = {
     "sheets": re.compile(r"\b(google sheets?|spreadsheet|google docs?|sheet)\b", re.I),
     "mouse": re.compile(r"\b(drag|drop|slider|hover|right[- ]click|double[- ]click)\b", re.I),
     "media": re.compile(r"\b(video|playback|speed|pause|play(ing)?|mute|unmute|seek|rewind|forward|lecture)\b", re.I),
+    "reading": re.compile(r"\b(articles?|blog|summari[sz]e|summary|tl;?dr|key points|main points|"
+                          r"what does (it|the (article|post|page|blog)) say)\b", re.I),
 }
 
 

@@ -46,6 +46,8 @@ class TaskState:
     password_check_failed: bool = False  # a question asking for a password in the chat was sent back once
     ask_login: bool = False  # the question being sent hands the sign-in to the user (the panel shows a Continue button)
     ui_check_failed: bool = False
+    article_read: tuple | None = None  # (paragraphs read, total, next unread) from read_article (verification/article.py)
+    article_check_failed: bool = False  # a summary of a partly read article was sent back once
     page_status: str = ""  # the page's own [Status] line as of the last page view
     views: list = field(default_factory=list)  # page views since the last step began: "" = read, else why not (check_unreadable)
     unreadable_steps: int = 0  # steps in a row whose page views all failed (the extension can't read the page)
@@ -105,6 +107,7 @@ class TaskState:
         self.page_status = ""
         self.views, self.unreadable_steps, self.view_error = [], 0, ""
         self.ui_check_failed = False
+        self.article_read, self.article_check_failed = None, False
         self.current_url = ""
         self.scrolls = {}
         self.edit_allowed = False

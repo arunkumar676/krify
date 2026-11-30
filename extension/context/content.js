@@ -1465,8 +1465,123 @@ if (!window.__krify) {
     if (cardCount < 3 && numbered.some((n) => /add to (cart|bag|basket)|buy now/i.test(n.text))) return "product";
     const fields = numbered.filter((n) => /^(input|textarea|select)/.test(n.text) && n.el.closest("form")).length;
     if (fields >= 3) return "form";
-    if (document.querySelectorAll("article p, main p").length >= 5) return "article";
+    if (readerable() || document.querySelectorAll("article p, main p").length >= 5) return "article";
     return "page";
+  }
+
+  // ---------- articles (read_article): Mozilla Readability, context/readability/ ----------
+  // Readability-readerable.js is injected with this script (isProbablyReaderable: "enough long paragraphs?",
+  // fast, reads nothing); Readability.js only when read_article runs (operations.js). pageType() asks the quick
+  // test only after the shop/list/form/sign-in checks, so those pages never count as articles.
+  const ARTICLE_SHORT = 4000; // characters: an article this short comes whole on the first call
+  const ARTICLE_MAX = 6000; // characters of paragraphs per read_article call (not in Unrestricted mode)
+  const ARTICLE_WHOLE = 15000; // characters for whole=true (a summary): most articles in one call
+  const ARTICLE_OUTLINE = 40; // outline lines at most
+  const NOT_ARTICLE = "(Not an article: no main body of text found on this page. Use read_text or find_text.)";
+  const BLOCKS = "h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,tr,figcaption,dt,dd";
+  let articleCache = null; // { key, article }: the numbers stay the same between calls on one page
+
+  function readerable() {
+    try {
+      return window === top && typeof isProbablyReaderable === "function" && isProbablyReaderable(document);
+    } catch {
+      return false;
+    }
+  }
+
+  const squash = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  const firstWords = (text, n) => {
+    const words = text.split(" ");
+    return words.length > n ? `${words.slice(0, n).join(" ")}…` : text;
+  };
+
+  // The article as numbered blocks: { title, byline, site, published, words, blocks: [{ text, level, li }] }, or
+  // null when Readability finds no article. It works on a COPY of the page (it rewrites what it reads), and its
+  // HTML is parsed with DOMParser – an inert document: no scripts run, no images load.
+  function readArticleBlocks() {
+    const key = `${location.href}#${document.getElementsByTagName("p").length}`;
+    if (articleCache?.key === key) return articleCache.article;
+    if (typeof Readability !== "function") throw new Error("the article reader isn't loaded – reload the page and try again");
+    let parsed = null;
+    try {
+      parsed = new Readability(document.cloneNode(true)).parse();
+    } catch {
+      parsed = null;
+    }
+    let article = null;
+    if (parsed && squash(parsed.textContent).length >= 500) {
+      const doc = new DOMParser().parseFromString(parsed.content || "", "text/html");
+      const title = squash(parsed.title);
+      const blocks = [];
+      for (const node of doc.body.querySelectorAll(BLOCKS)) {
+        if (node.parentElement?.closest("tr, pre")) continue; // a table row / code block is one block
+        let text;
+        if (node.tagName === "TR") {
+          text = [...node.cells].map((cell) => squash(cell.textContent)).filter(Boolean).join(" | ");
+        } else {
+          const copy = node.cloneNode(true); // its own text only: blocks inside it come as their own lines
+          for (const inner of copy.querySelectorAll(BLOCKS)) inner.remove();
+          text = squash(copy.textContent);
+        }
+        if (!text) continue;
+        const level = /^H[1-6]$/.test(node.tagName) ? Number(node.tagName[1]) : 0;
+        if (level && !blocks.length && text === title) continue; // the title again
+        blocks.push({ text, level, li: node.tagName === "LI" });
+      }
+      const words = blocks.reduce((sum, b) => sum + b.text.split(" ").length, 0);
+      if (blocks.length) {
+        article = { title, byline: squash(parsed.byline).replace(/^by\s+/i, ""), site: squash(parsed.siteName),
+                    published: squash(parsed.publishedTime).slice(0, 10), words, blocks };
+      }
+    }
+    if (article) article.read = new Set(); // paragraph numbers sent to the AI so far (the "Read so far" line)
+    articleCache = { key, article };
+    return article;
+  }
+
+  // The last line of every read: how much of the article the AI has had. The server reads it (verification/article.py:
+  // a summary isn't sent while the article is only partly read), so keep its wording in step with READ_SO_FAR there.
+  function readSoFar(a) {
+    const total = a.blocks.length;
+    if (a.read.size >= total) return `[Read so far: all ${total} paragraphs – the whole article.]`;
+    let next = 1;
+    while (a.read.has(next)) next++;
+    const share = Math.round((a.read.size / total) * 100);
+    return `[Read so far: ${a.read.size} of ${total} paragraphs (${share}%) – next unread: p${next}. For a summary, read the rest first.]`;
+  }
+
+  function articleHead(a) {
+    const bits = [a.byline && `by ${a.byline}`, a.site, a.published, `about ${a.words} words`, `${a.blocks.length} paragraphs`];
+    return `[Article] "${a.title || document.title}" – ${bits.filter(Boolean).join(" · ")}`;
+  }
+
+  const articleLine = (b, n) => `[p${n}] ${b.level ? `${"#".repeat(b.level)} ` : b.li ? "• " : ""}${b.text}`;
+
+  // Headings with the paragraphs under them (or, with no headings, every few paragraphs), each with its first words.
+  function articleOutline(a) {
+    const total = a.blocks.length;
+    const heads = a.blocks.map((b, i) => (b.level ? i : -1)).filter((i) => i >= 0);
+    let starts;
+    if (heads.length >= 2) {
+      starts = heads[0] > 0 ? [0, ...heads] : heads;
+    } else {
+      const step = Math.max(5, Math.ceil(total / 15));
+      starts = [];
+      for (let i = 0; i < total; i += step) starts.push(i);
+    }
+    const lines = [];
+    for (let k = 0; k < starts.length; k++) {
+      const s = starts[k];
+      const e = (starts[k + 1] ?? total) - 1;
+      const head = a.blocks[s].level ? a.blocks[s] : null;
+      const body = a.blocks.slice(head ? s + 1 : s, e + 1).find((b) => !b.level);
+      const range = s === e ? `p${s + 1}` : `p${s + 1}–p${e + 1}`;
+      const name = head ? `${"#".repeat(head.level)} ${head.text}` : (s === 0 && heads.length >= 2 ? "(intro)" : "");
+      lines.push(`${range}  ${[name, body && `"${firstWords(body.text, 14)}"`].filter(Boolean).join(" – ")}`);
+    }
+    const shown = lines.slice(0, ARTICLE_OUTLINE);
+    if (lines.length > shown.length) shown.push(`(+${lines.length - shown.length} more sections, up to p${total})`);
+    return [articleHead(a), "[Outline – read_article from=N to=M reads those paragraphs]", ...shown].join("\n");
   }
 
   let clickedButton = null; // the element Krify just clicked, while settle() may still wait for it
@@ -2591,6 +2706,44 @@ if (!window.__krify) {
           "fill in as you scroll) are not included.]");
       }
       return lines.join("\n") || (wholePage ? "(no text on this page)" : "(no text visible on screen – try scrolling)");
+    },
+
+    // read_article: an article's own text by numbered paragraphs, without menus, ads or comments (see
+    // readArticleBlocks). No from/to: the outline – or the whole article when it is short (or in Unrestricted
+    // mode). from/to: those paragraphs, cut at ARTICLE_MAX characters with where to go on from. whole: from the start
+    // (or `from`) to the end, up to ARTICLE_WHOLE characters – for a summary. Every read ends with readSoFar().
+    readArticle(from = null, to = null, whole = false) {
+      if (window !== top) return "(read_article reads the main page only – use read_text here)";
+      const a = readArticleBlocks();
+      if (!a) return NOT_ARTICLE;
+      const total = a.blocks.length;
+      const all = a.blocks.map((b, i) => articleLine(b, i + 1));
+      if (from == null && to == null && !whole) {
+        const size = all.reduce((sum, line) => sum + line.length + 1, 0);
+        if (size > ARTICLE_SHORT && !this.unrestricted) return `${articleOutline(a)}\n${readSoFar(a)}`;
+        for (let n = 1; n <= total; n++) a.read.add(n);
+        return [articleHead(a), ...all, readSoFar(a)].join("\n");
+      }
+      const start = Math.min(Math.max(1, Math.round(Number(from)) || 1), total);
+      const end = whole ? total : Math.min(Math.max(start, Math.round(Number(to)) || total), total);
+      const limit = this.unrestricted ? Infinity : whole ? ARTICLE_WHOLE : ARTICLE_MAX;
+      const lines = [articleHead(a)];
+      let size = 0;
+      let stopped = 0;
+      for (let n = start; n <= end; n++) {
+        const line = all[n - 1];
+        if (size + line.length > limit && n > start) {
+          stopped = n;
+          break;
+        }
+        lines.push(line);
+        a.read.add(n);
+        size += line.length + 1;
+      }
+      if (stopped) lines.push(`[Stopped before p${stopped} to keep it short – read_article from=${stopped} for more.]`);
+      else if (end === total) lines.push("[End of the article.]");
+      lines.push(readSoFar(a));
+      return lines.join("\n");
     },
 
     // Google Sheets: name of the open sheet tab (the data itself is fetched by sheets.js).

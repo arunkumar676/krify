@@ -232,11 +232,17 @@ const elementFrame = new Map(); // element number → frame id (0 = main page)
 // In-page functions whose first argument is an element number.
 const ELEMENT_FNS = new Set(["click", "hover", "type", "pointAt", "spotOf", "hoverSpot", "focusCheck", "selectOption", "scrollAt", "describeId", "enterTarget", "leaveCheck"]);
 
+// Mozilla Readability 0.6.0 (Apache-2.0, unchanged copies from npm @mozilla/readability): the quick test goes in
+// with content.js; the full reader (90 KB) only when read_article runs.
+const READERABLE = "context/readability/Readability-readerable.js";
+const READABILITY = "context/readability/Readability.js";
+
 /** Put Krify's page script in `target` (if it isn't there yet), plus pagehook.js in the page's own
  *  world (it reads React dropdowns' options for content.js). The hook is optional: if it can't be
  *  injected, dropdowns just show their options after select_option has opened them. */
 async function injectKrify(target) {
-  await chrome.scripting.executeScript({ target, files: ["context/content.js"] });
+  // Readability's quick "is this an article?" test first (small; content.js's pageType() uses it).
+  await chrome.scripting.executeScript({ target, files: [READERABLE, "context/content.js"] });
   try {
     await chrome.scripting.executeScript({ target, files: ["context/pagehook.js"], world: "MAIN" });
   } catch {
@@ -465,6 +471,12 @@ export const operations = {
   find_text: ({ query } = {}) => {
     elementFrame.clear();
     return callInPage("findText", [query], null, 0);
+  },
+  // An article page's own text by numbered paragraphs (content.js readArticle). Main page only.
+  async read_article({ from = null, to = null, whole = false } = {}) {
+    const tab = await webTab();
+    await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: [READABILITY] });
+    return callInPage("readArticle", [from, to, whole === true], null, 0);
   },
   async read_text({ scope = "screen" } = {}) {
     // The main page's text, then each embedded page's (shorter), under its own heading.

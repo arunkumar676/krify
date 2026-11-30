@@ -30,6 +30,7 @@ ASSERT_JOBS = [("llm_report", "checks.llm_report_check"),
                ("salvage", "checks.salvage_check"),
                ("followup", "checks.followup_check"),
                ("login", "checks.login_check"),
+               ("article", "checks.article_check"),
                ("login_js", "checks.login_js_check")]  # must exit 0; no golden file (login_js needs Chrome: skipped without)
 
 

@@ -61,6 +61,9 @@ LOGIN = """- 🔑 = the user saved a login for this site: when the page asks to 
 # media: the video tool
 MEDIA = """- A video on the page (play, pause, speed, seek, mute): use video – not the player's Settings menu or buttons. Then check its reply (e.g. "playing at 2x")."""
 
+# reading: read_article (an article page: Mozilla Readability in the extension, numbered paragraphs)
+READING = """- PAGE article (news, blog, docs, guide): use read_article, not scroll + read_text. Summary: read_article whole=true, and if it stops early, again from the next unread paragraph – summarise only once "Read so far" says the whole article. A fact: read_article (outline with paragraph numbers [pN]), then from/to for that section."""
+
 # Filtered lists.
 LISTS = """- Lists are often FILTERED by a dropdown ("My Activities", "All Statuses") showing only its current choice. For a person's/type's/status's items, first select_option on that filter (option="Geetha"), then read the list. Never say something doesn't exist while a filter could hide it."""
 
@@ -109,6 +112,7 @@ BY_GROUP = {"forms": FORMS, "tabs": TABS, "sheets": SHEETS, "mouse": MOUSE, "loo
 if STRUCTURED_VIEW:
     BY_GROUP["lists"] = RECORDS
 BY_GROUP["media"] = MEDIA
+BY_GROUP["reading"] = READING
 BY_GROUP["login"] = LOGIN
 # Always sent: the start of the "Rules:" list (CORE has the heading, the rest continue it).
 ALWAYS = [CORE, NAVIGATION, DROPDOWNS, LISTS, ANSWERS]

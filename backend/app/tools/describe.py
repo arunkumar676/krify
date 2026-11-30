@@ -39,6 +39,12 @@ def describe(name, args):
         case "find_text": return f"🔎 Searching the page for \"{args.get('query')}\""
         case "video": return f"🎬 Video: {args.get('action')} {args.get('value') or ''}".rstrip()
         case "read_text": return "📖 Read the whole page" if args.get("scope") == "page" else "📖 Read the screen"
+        case "read_article":
+            if args.get("whole"):
+                return "📰 Read the whole article" + (f" from paragraph {args['from']}" if args.get("from") else "")
+            if args.get("from") is None and args.get("to") is None:
+                return "📰 Read the article's outline"
+            return f"📰 Read the article, paragraphs {args.get('from') or 1}–{args.get('to') or 'end'}"
         case "inspect": return f"🔍 Looking closer at [{args['ref']}]" if args.get("ref") else "🔍 Looking at the page structure"
         case "sheet_query": return f"📊 Ask the sheet: {args.get('sql')}"
         case _: return f"{name} {args}"

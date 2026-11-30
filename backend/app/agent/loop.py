@@ -48,6 +48,7 @@ from app.tools.ops import (
     uses_element,
 )
 from app.verification.changes import change_lines, click_result, opened_site_asked, opened_what_asked, same_page
+from app.verification.article import check_article, note_article_read
 from app.verification.claims import check_claims, check_handoff
 from app.verification.facts import WRONG_PAGE, WRONG_PRODUCT, check_facts, missing_models, missing_words
 from app.verification.filters import FILTER_HINT, check_filters, filter_dropdowns
@@ -141,6 +142,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
             groups.add("login")  # a saved login exists for this site and the page asks for a sign-in
         if re.search(r"youtube\.com/(watch|shorts)|vimeo\.com/\d|/learn/lecture/|netflix\.com/watch|hotstar\.com", url):
             groups.add("media")  # a video page: the video tool works even when the player hides its buttons
+        if re.search(r"^PAGE  article\b", view, re.M):
+            groups.add("reading")  # an article: read_article gives its outline, then the paragraphs asked for
         return groups
 
     def refresh_system(self):
@@ -292,6 +295,10 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     await self.ui("step", "🔍 The list may be filtered – asking Krify to check the filters first")
                     self.messages.append({"role": "user", "content": rejection})
                     continue
+                if kind == "done" and (rejection := check_article(self.state, text)):
+                    await self.ui("step", "📰 Only part of the article was read – asking Krify to read the rest first")
+                    self.messages.append({"role": "user", "content": rejection})
+                    continue
                 if kind == "done" and (rejection := check_facts(self.state, text)):
                     await self.ui("step", "🔍 Fact check: answer sent back to be checked")
                     self.messages.append({"role": "user", "content": rejection})
@@ -353,6 +360,10 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                         continue
                     if rejection := check_filters(self.state, summary):
                         await self.ui("step", "🔍 The list may be filtered – asking Krify to check the filters first")
+                        self.messages.append({**tool_msg, "content": rejection})
+                        continue
+                    if rejection := check_article(self.state, summary):
+                        await self.ui("step", "📰 Only part of the article was read – asking Krify to read the rest first")
                         self.messages.append({**tool_msg, "content": rejection})
                         continue
                     if rejection := check_facts(self.state, summary):
@@ -476,7 +487,9 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                         found = f"{result}\n(Save facts you'll need later with note.)"
                         self.add_with_page(tool_msg, found, page)
                         self.keep_fact(tool_msg, found)
-                    elif name in ("read_text", "find_text"):
+                    elif name in ("read_text", "find_text", "read_article"):
+                        if name == "read_article":
+                            note_article_read(self.state, result)
                         if name == "read_text":
                             self.state.last_read = str(result)
                             if not on_sheet and (models := missing_words(self.state.product_text, f"{self.state.current_title} {self.state.current_url}")):
