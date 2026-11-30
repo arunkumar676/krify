@@ -1,5 +1,5 @@
 import { currentLocation, initLocation } from "./location.js";
-import { beginTask, resetTabs, runOperation, setWorking, showAgentTab, showMyTab } from "../tools/operations.js";
+import { beginTask, MY_TAB, resetTabs, runOperation, setWorking, showAgentTab, showMyTab } from "../tools/operations.js";
 import { allLogins, maskUser, removeLogin, saveLogin, savedSites, siteOf } from "../tools/logins.js";
 
 // The Krify server: the shared office server by default. Each person can change it under
@@ -161,11 +161,14 @@ function addEntry(kind, text) {
   const el = document.createElement("div");
   el.className = `entry ${kind}`;
   el.innerHTML = formatText(text);
-  if (kind === "user") return post(el, "user");
-  if (kind in BADGE) return post(el, "agent", BADGE[kind]);
-  logEl.querySelector(".hint")?.remove(); // steps and the difficulty estimate are plain lines
-  logEl.append(el);
-  logEl.scrollTop = logEl.scrollHeight;
+  if (kind === "user") post(el, "user");
+  else if (kind in BADGE) post(el, "agent", BADGE[kind]);
+  else {
+    logEl.querySelector(".hint")?.remove(); // steps and the difficulty estimate are plain lines
+    logEl.append(el);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  return el;
 }
 
 let taskRunning = false;
@@ -277,11 +280,13 @@ async function connect() {
       case "step":
         addEntry("step", msg.text);
         break;
-      case "done":
-        addEntry("done", SHOW_TOKENS ? msg.text : msg.text.replace(/\n· used [\d.]+k tokens.*$/, ""));
+      case "done": {
+        const answer = SHOW_TOKENS ? msg.text : msg.text.replace(/\n· used [\d.]+k tokens.*$/, "");
+        offerToSite(addEntry("done", answer), answer);
         setBusy(false);
         showMyTab();
         break;
+      }
       case "ask":
         addEntry("ask", msg.text);
         setBusy(false);
@@ -432,6 +437,54 @@ async function start() {
   }
   taskInput.value = "";
   await sendTask(text);
+}
+
+// Text from the user's own website (extension/context/bridge.js forwards { type: "krify-fill", text }). It only goes
+// in the task box: the user presses Send, so the password guard in start(), plan approval and Allow/Block still apply.
+// Only the tab this panel belongs to may fill it, and the text is untrusted: set as .value, never as HTML.
+const FILL_MAX = 2000;
+let lastFill = ""; // the last text a page put in the box, so a second click replaces it instead of piling up
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type !== "krify-fill" || MY_TAB === null || sender.tab?.id !== MY_TAB) return;
+  const text = typeof message.text === "string" ? message.text.trim() : "";
+  if (!text || text.length > FILL_MAX) {
+    sendResponse({ ok: false, reason: text ? "too-long" : "empty" });
+    return;
+  }
+  const typed = taskInput.value.trim();
+  if (!typed || typed === lastFill) taskInput.value = text; // an empty box, or the page's own earlier text
+  else if (!typed.endsWith(text)) taskInput.value = `${typed}\n${text}`; // never overwrite what the user typed
+  lastFill = text;
+  taskInput.focus();
+  sendResponse({ ok: true });
+});
+
+// The other way: an answer gets a "Send to CRM" button when this panel's tab has the bridge (extension/context/bridge.js,
+// which answers a ping). Nothing leaves the panel until the user clicks it: Krify can browse other sites, so what it found
+// there is handed to the page only when the user chooses to. The click posts the answer to the page, as
+// { source: "krify", type: "krify-answer", status: "done", text }. `entry` is the answer's bubble.
+async function offerToSite(entry, text) {
+  if (MY_TAB === null) return;
+  try {
+    if ((await chrome.tabs.sendMessage(MY_TAB, { type: "krify-ping" }))?.ok !== true) return;
+  } catch {
+    return; // no bridge on that tab (a site that isn't in manifest.json's content_scripts): no button
+  }
+  const button = document.createElement("button");
+  button.className = "to-site";
+  button.textContent = "Send to CRM";
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const reply = await chrome.tabs.sendMessage(MY_TAB, { type: "krify-answer", status: "done", text });
+      if (reply?.ok !== true) throw new Error("not delivered");
+      button.textContent = "✓ Sent to CRM";
+    } catch {
+      button.disabled = false; // the tab went to another site, or the extension was reloaded: let the user try again
+      button.textContent = "Couldn't reach the CRM page – try again";
+    }
+  };
+  entry.append(button);
 }
 
 async function sendTask(text) {

@@ -1,0 +1,95 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>video test page</title>
+<body></body>
+<!-- Run by checks/video_js_check.py in headless Chrome: the REAL extension/context/content.js, no extension needed.
+     The "players" are plain <video> elements whose readyState / currentSrc / playbackRate are scripted, so the
+     waiting in videoControl is tested without any media file or network. -->
+<script src="../../../extension/context/content.js"></script>
+<script>
+(async () => {
+  const out = {};
+  const k = window.__krify;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const attempt = async (fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false, error: e.message }; } };
+
+  // A player: shows up `appearAt` ms from now, has loaded its start `readyAt` ms from now (never if null), and may put
+  // the speed back the first time it is set (`resetFirst`) or swap to another file (`swap` = [start, end] ms: not ready
+  // in between, a different currentSrc after).
+  function player({ appearAt = 0, readyAt = 0, resetFirst = false, swap = null }) {
+    const t0 = Date.now();
+    const log = { sets: [], plays: 0, appeared: null };
+    const make = () => {
+      const v = document.createElement("video");
+      v.style.cssText = "display:block;width:320px;height:180px";
+      let rate = 1, paused = true, reset = resetFirst;
+      const age = () => Date.now() - t0;
+      const ready = () => readyAt !== null && age() >= readyAt && !(swap && age() >= swap[0] && age() < swap[1]);
+      Object.defineProperty(v, "readyState", { get: () => (ready() ? 4 : 0) });
+      Object.defineProperty(v, "currentSrc", { get: () => (!ready() ? "" : swap && age() >= swap[1] ? "blob:new" : "blob:old") });
+      Object.defineProperty(v, "duration", { get: () => 100 });
+      Object.defineProperty(v, "paused", { get: () => paused });
+      Object.defineProperty(v, "playbackRate", {
+        get: () => rate,
+        set: (x) => { log.sets.push({ at: age(), value: x }); if (reset) { reset = false; return; } rate = x; },
+      });
+      v.play = async () => { log.plays++; paused = false; };
+      document.body.append(v);
+      log.appeared = age();
+    };
+    document.body.innerHTML = "";
+    if (appearAt === null) return log;
+    if (appearAt === 0) make(); else setTimeout(make, appearAt);
+    return log;
+  }
+
+  async function timed(fn) {
+    const start = Date.now();
+    const result = await attempt(fn);
+    return { ...result, ms: Date.now() - start };
+  }
+
+  // A. already there and loaded: no real waiting
+  let log = player({});
+  out.ready = { ...(await timed(() => k.videoControl("speed", "2"))), sets: log.sets };
+
+  // B. the <video> shows up 1.2 s after the call (a click that opened the page, the player still being built)
+  log = player({ appearAt: 1200 });
+  out.late = { ...(await timed(() => k.videoControl("speed", "2"))), sets: log.sets };
+  out.late.appeared = log.appeared;
+
+  // C. no video on the page at all: waits a little, then the old answer
+  log = player({ appearAt: null });
+  out.none = await timed(() => k.videoControl("status"));
+
+  // D. there, but loads its start only after 3 s: the speed must be set after that, not before
+  log = player({ readyAt: 3000 });
+  out.slow = { ...(await timed(() => k.videoControl("speed", "2"))), sets: log.sets };
+
+  // E. a player that puts the speed back the first time: set again, and the answer says what stuck
+  log = player({ resetFirst: true });
+  out.reset = { ...(await timed(() => k.videoControl("speed", "1.5"))), sets: log.sets };
+
+  // F. play: starts the loading itself, so it must not wait for a video that has not loaded
+  log = player({ readyAt: null });
+  out.play = { ...(await timed(() => k.videoControl("play"))), plays: log.plays };
+
+  // G. the player swaps to the next video 100-700 ms from now: the speed goes on the NEW one, after it loaded
+  log = player({ swap: [100, 700] });
+  out.swap = { ...(await timed(() => k.videoControl("speed", "2"))), sets: log.sets };
+
+  // H. never loads: the wait is bounded, the speed is still applied and reported
+  log = player({ readyAt: null });
+  out.never = { ...(await timed(() => k.videoControl("speed", "2"))), sets: log.sets };
+
+  // I. a bad value is still the same error
+  log = player({});
+  out.bad = await timed(() => k.videoControl("speed", "9"));
+
+  document.body.innerHTML = "";
+  const pre = document.createElement("pre");
+  pre.id = "result";
+  pre.textContent = JSON.stringify(out);
+  document.body.append(pre);
+})().catch((e) => { document.body.innerHTML = `<pre id="result">${JSON.stringify({ crash: String(e && e.stack || e) })}</pre>`; });
+</script>

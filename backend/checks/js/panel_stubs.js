@@ -15,8 +15,16 @@ window.chrome = withFallback({
     get: (key) => done(typeof key === "string" ? (key in window.__store ? { [key]: window.__store[key] } : {}) : { ...window.__store }),
     set: (items) => { Object.assign(window.__store, JSON.parse(JSON.stringify(items))); return done(); },
   }) }),
-  tabs: withFallback({ query: () => done([tab]), get: () => done(tab), update: () => done(tab) }),
+  // sendMessage = what the panel tells the page's bridge (extension/context/bridge.js), kept in window.__toTab. window.__bridge
+  // = "present" (answers a ping and confirms an answer) or "none" (no bridge on the tab: Chrome rejects the message).
+  tabs: withFallback({ query: () => done([tab]), get: () => done(tab), update: () => done(tab),
+    sendMessage: (tabId, message) => {
+      (window.__toTab ||= []).push({ tabId, message });
+      return window.__bridge === "none" ? Promise.reject(new Error("Could not establish connection. Receiving end does not exist.")) : done({ ok: true });
+    } }),
   windows: withFallback({ update: () => done({}) }),
+  // The listeners the panel registers for messages from a page's bridge (extension/context/bridge.js), so a test can call them.
+  runtime: withFallback({ onMessage: withFallback({ addListener: (fn) => (window.__onMessage ||= []).push(fn) }) }),
   scripting: withFallback({ executeScript: () => done([{ result: { ok: true, value: "ok" } }]) }),
 });
 

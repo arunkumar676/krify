@@ -2448,12 +2448,43 @@ if (!window.__krify) {
     // mute – players like Udemy's hide their buttons until the mouse moves over them, so clicking
     // isn't reliable. → the video's state afterwards, e.g. "playing at 1.25x, 3:05 / 11:35, sound on".
     async videoControl(action = "status", value = "") {
-      const videos = deepAll("video").filter((v) => v.getBoundingClientRect().width > 50);
-      const video = videos.sort((a, b) => {
+      const what = String(action).toLowerCase();
+      const biggest = (videos) => videos.filter((v) => v.getBoundingClientRect().width > 50).sort((a, b) => {
         const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
         return rb.width * rb.height - ra.width * ra.height;
       })[0];
+      // The usual page has its <video> in the plain DOM (cheap to look at every 200 ms): shadow roots only if it isn't.
+      const pick = () => biggest([...document.querySelectorAll("video")]) || biggest(deepAll("video"));
+      // Sent right after the click that opens a video, this runs while the player is still being built: a page that
+      // is "quiet" (settle) may not have its <video> yet, or still be loading the file – and many players put the
+      // speed back to what they remember when it starts. So wait for the video to exist (VIDEO_FIND_MS) and, for
+      // everything but play (play() starts the loading itself), to have loaded its start and stay the same file for
+      // two looks in a row (VIDEO_READY_MS in all). A page with no video pays VIDEO_FIND_MS once, then the old answer.
+      const VIDEO_FIND_MS = 4000, VIDEO_READY_MS = 8000, LOOK_MS = 200;
+      const started = Date.now();
+      let video = pick();
+      while (!video && Date.now() - started < VIDEO_FIND_MS) {
+        await sleep(LOOK_MS);
+        video = pick();
+      }
       if (!video) return "No video on this page (it may be inside an embedded player – try clicking its play button).";
+      if (what !== "play") {
+        let file = null, steady = 0;
+        while (Date.now() - started < VIDEO_READY_MS) {
+          const now = pick();
+          if (now && now !== video) { // the player swapped in another <video>
+            video = now;
+            steady = 0;
+          }
+          if (video.readyState >= 1 && video.currentSrc === file) {
+            if (++steady >= 2) break;
+          } else {
+            steady = 0;
+            file = video.currentSrc;
+          }
+          await sleep(LOOK_MS);
+        }
+      }
       const clock = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "?");
       const seconds = (text) => {
         const t = String(text).trim();
@@ -2463,7 +2494,8 @@ if (!window.__krify) {
         const total = parts.reduce((sum, n) => sum * 60 + n, 0);
         return sign === "+" ? video.currentTime + total : sign === "-" ? video.currentTime - total : total;
       };
-      switch (String(action).toLowerCase()) {
+      let rate = null;
+      switch (what) {
         case "play":
           await video.play();
           break;
@@ -2471,7 +2503,7 @@ if (!window.__krify) {
           video.pause();
           break;
         case "speed": {
-          const rate = parseFloat(String(value).replace(/x$/i, ""));
+          rate = parseFloat(String(value).replace(/x$/i, ""));
           if (!(rate >= 0.25 && rate <= 4)) throw new Error("speed must be between 0.25 and 4, e.g. 1.25");
           video.playbackRate = rate;
           break;
@@ -2491,6 +2523,10 @@ if (!window.__krify) {
           throw new Error("action must be play, pause, speed, seek, mute, unmute or status");
       }
       await sleep(300); // let the player apply it (some players reset the speed: the state below says what stuck)
+      if (rate !== null && video.playbackRate !== rate) { // a player that put its remembered speed back: once more
+        video.playbackRate = rate;
+        await sleep(400);
+      }
       const state = video.paused ? "paused" : "playing";
       return `Video: ${state} at ${video.playbackRate}x, ${clock(video.currentTime)} / ${clock(video.duration)}, ` +
         `sound ${video.muted || video.volume === 0 ? "off" : "on"}`;

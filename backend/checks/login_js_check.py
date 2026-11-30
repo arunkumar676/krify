@@ -6,6 +6,10 @@
 2) extension/sidepanel/sidepanel.js with a stubbed chrome API and a fake socket: the Saved logins form and list, the
    refusal to send a task that holds a password, the site list (never a login) sent with a task, and the
    "I've signed in – continue" button.
+3) extension/context/bridge.js (a website's `postMessage` → the panel) and the panel's side of it: text goes in the task
+   box and is never sent, only this panel's own tab may fill it, the text is never read as HTML, and the page hears
+   back why a fill didn't work.
+   And back: an answer gets a "Send to CRM" button (only on a tab with the bridge), and only the click posts it to the page.
 Skipped (exit 0) when there is no Chrome. Prints "ok" lines (the run.py job fails on any assertion)."""
 
 import functools
@@ -121,7 +125,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(ROOT)))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 try:
-    panel = result_of(f"http://127.0.0.1:{server.server_address[1]}/__panel__?tab=1")
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    panel = result_of(f"{base}/__panel__?tab=1")
+    bridge = result_of(f"{base}/backend/checks/js/bridge_page.html")
 finally:
     server.shutdown()
 
@@ -161,3 +167,68 @@ assert m["lookalike"] is None and m["suffix"] is None and m["tld"] is None and m
 assert m["mask"][0].startswith("s") and m["mask"][0].endswith("@krify.com") and "santhosh" not in m["mask"][0], m["mask"]
 assert all("a-very-long-user-name" not in x for x in m["mask"]) and m["siteOf"] == ["example.com", "example.com", "", ""], m
 print("ok: loginFor matches the site or a parent domain only (not look-alikes); the list masks usernames")
+
+# 3. the website → task box bridge
+GOOD = [{"type": "krify-fill", "text": "Create invoice for ACME, amount 1200"}]
+assert bridge["ok"]["forwarded"] == GOOD, bridge["ok"]  # trimmed, and nothing else added
+assert bridge["ok"]["replies"] == [{"source": "krify", "type": "krify-fill-result", "ok": True}], bridge["ok"]
+for name in ("devtools", "wrongType", "wrongSource", "notObject"):
+    assert bridge[name] == {"forwarded": [], "replies": []}, f"{name}: a message that is not ours must be ignored without an answer: {bridge[name]}"
+
+
+def refused(name, reason):
+    got = bridge[name]
+    assert got["forwarded"] == [], f"{name}: nothing may reach the panel: {got}"
+    assert got["replies"] == [{"source": "krify", "type": "krify-fill-result", "ok": False, "reason": reason}], (name, got)
+
+
+for name in ("empty", "noText", "notString"):
+    refused(name, "empty")
+refused("tooLong", "too-long")
+assert bridge["maxLength"]["forwarded"] == [{"type": "krify-fill", "text": "b" * 2000}], "2000 characters is allowed"
+assert bridge["panelRefuses"]["replies"][0]["reason"] == "too-long" and not bridge["panelRefuses"]["replies"][0]["ok"], bridge["panelRefuses"]
+assert bridge["noAnswer"]["replies"][0]["reason"] == "panel-closed" and bridge["panelClosed"]["replies"][0]["reason"] == "panel-closed"
+assert bridge["reloaded"]["replies"][0]["reason"] == "reload-page", bridge["reloaded"]
+print("ok: bridge – only our own message is acted on (trimmed, forwarded once), bad text is answered with a reason, the panel's answer reaches the page")
+
+f = panel["fill"]
+assert f["listeners"] == 1, f
+assert f["first"] == [{"ok": True}, "Create invoice for ACME"], f["first"]
+assert f["second"] == [{"ok": True}, "Create invoice for Globex"], f["second"]
+assert f["keepsTyped"] == [{"ok": True}, "my own note\nThird"] and f["noDuplicate"] == [{"ok": True}, "my own note\nThird"], (f["keepsTyped"], f["noDuplicate"])
+for name in ("otherTab", "noTab", "otherType"):
+    assert f[name] == [None, ""], f"{name}: only this panel's own tab may fill the box: {f[name]}"
+assert f["empty"] == [{"ok": False, "reason": "empty"}, ""] and f["notText"] == [{"ok": False, "reason": "empty"}, ""], (f["empty"], f["notText"])
+assert f["tooLong"] == [{"ok": False, "reason": "too-long"}, ""], f["tooLong"]
+assert f["maxLength"] == [{"ok": True}, 2000], f["maxLength"]
+assert f["html"] == [{"ok": True}, '<img src=x onerror="window.__xss=1">', False, False], f"the text must stay text: {f['html']}"
+assert f["tasksSent"] == 0, "filling the box must never start a task"
+print("ok: the panel puts the page's text in the task box – never sent, own tab only, typed text kept, no HTML")
+
+AN = lambda status, text: {"source": "krify", "type": "krify-answer", "status": status, "text": text}
+OK = {"ok": True}
+for status in ("done", "ask", "error", "stopped"):
+    assert bridge["answers"][status] == {"posted": [AN(status, f"text for {status}")], "response": OK}, (status, bridge["answers"][status])
+assert bridge["answers"]["multiline"]["posted"] == [AN("done", "Found 3\n- a\n- b\n- <b>c</b>")], bridge["answers"]["multiline"]  # text stays text
+assert bridge["answers"]["ping"] == {"posted": [], "response": OK}, "a ping is answered and posts nothing to the page"
+for name in ("otherExtension", "otherPing", "noSender", "wrongType", "noMessage"):
+    assert bridge["answers"][name] == {"posted": []}, f"{name}: not from this extension / not ours: ignored, no response (undefined drops out of JSON): {bridge['answers'][name]}"
+for name in ("wrongStatus", "noStatus", "notText"):
+    assert bridge["answers"][name] == {"posted": [], "response": {"ok": False}}, f"{name}: a malformed answer is refused, nothing posted: {bridge['answers'][name]}"
+print("ok: bridge – answers a ping, posts a well-formed answer from the side panel to the page (and confirms), refuses/ignores the rest")
+
+site = panel["site"]
+first = site["first"]
+assert first["traffic"] == [[1, "krify-ping", None, None]], f"only a ping before the click – nothing is sent to the page on its own: {first['traffic']}"
+assert first["buttons"] == ["Send to CRM"], first["buttons"]
+assert "Created invoice 42" in first["entry"] and "tokens" not in first["entry"], first["entry"]
+clicked = site["clicked"]
+assert clicked["traffic"] == [[1, "krify-answer", "done", "Created invoice 42"]], f"the click sends the answer, without the token line: {clicked['traffic']}"
+assert clicked["label"] == "✓ Sent to CRM" and clicked["disabled"], clicked
+assert site["noBridge"] == {"buttons": 1, "traffic": ["krify-ping"]}, f"no bridge on the tab: no button, nothing sent: {site['noBridge']}"
+failed = site["failed"]
+assert failed["label"] == "Couldn't reach the CRM page – try again" and not failed["disabled"] and failed["traffic"] == ["krify-answer"], failed
+retried = site["retried"]
+assert retried["label"] == "✓ Sent to CRM" and retried["traffic"] == [[1, "krify-answer", "done", "Fourth answer"]], retried
+assert site["others"] == {"buttons": 2, "traffic": []}, f"a question, an error and a stop get no button and send nothing: {site['others']}"
+print("ok: an answer gets a Send to CRM button (only where the bridge is); the click – and only the click – hands it to the page")

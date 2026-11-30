@@ -38,6 +38,7 @@ from app.tools.describe import describe
 from app.tools.ops import (
     ACTION_OPS,
     BATCH_LIMIT,
+    BATCH_OPS,
     BATCH_REFUSED,
     MAX_BATCH,
     PAGE_MOVED,
@@ -313,7 +314,7 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
             # Batch: several actions in one reply (e.g. filling a form). The page is shown after the
             # last one; the batch stops early if the page changed (element numbers may have moved).
             calls = reply.tool_calls
-            action_count = sum(c.function.name in ACTION_OPS | {"batch", "fill_form"} for c in calls)
+            action_count = sum(c.function.name in BATCH_OPS | {"batch", "fill_form"} for c in calls)
             if action_count > 1:
                 await self.ui("step", f"📦 {min(action_count, MAX_BATCH)} steps at once")
             actions_done = 0
@@ -333,7 +334,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                 elif name in ACTION_OPS | {"batch", "fill_form", "done"} and self.state.plan and not self.state.plan_approved:
                     self.messages.append({**tool_msg, "content": PLAN_NOT_APPROVED})
                     check_progress(self.state, name, False)
-                elif name in ACTION_OPS and batch_stopped:
+                    batch_stopped = BATCH_REFUSED  # a video sent after it must not run either
+                elif name in BATCH_OPS and batch_stopped:
                     self.messages.append({**tool_msg, "content": batch_stopped})
                 elif name == "done" and actions_done:
                     self.messages.append({**tool_msg, "content": DONE_TOO_EARLY})
@@ -486,6 +488,12 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                         tool_msg["content"] = str(result)
                         self.messages.append(tool_msg)
                         self.keep_fact(tool_msg)
+                    elif name == "video" and actions_done:
+                        # Sent in the same reply as the step that opened the video: nothing showed the page after
+                        # that step (a batch shows it once, after its last step), so it comes with the player's state.
+                        page = await self.page_view()
+                        prev_page = page
+                        self.add_with_page(tool_msg, str(result), page, full=str(result).startswith("Error"))
                     else:
                         self.messages.append({**tool_msg, "content": str(result)})
                     if name in ("find_elements", "inspect"):
@@ -548,8 +556,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     result = (f"{result}{form_not_sent(name, args, label, self.state.page_status)}"
                               f"{check_progress(self.state, name, new_page)}"
                               f"{check_repeat(self.state, name, args, new_page)}{loop_note}")
-                    more = any(c.function.name in ACTION_OPS for c in calls[i + 1:])
-                    later = [_args_of(c) for c in calls[i + 1:] if c.function.name in ACTION_OPS]
+                    more = any(c.function.name in BATCH_OPS for c in calls[i + 1:])
+                    later = [_args_of(c) for c in calls[i + 1:] if c.function.name in BATCH_OPS]
                     moved = failed or (layout(page) != layout(prev_page) and any(uses_element(a) for a in later))
                     prev_page = page
                     if more and not moved and not loop_note and actions_done < MAX_BATCH:

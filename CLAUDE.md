@@ -155,7 +155,16 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
 - **Batching**: the model can send several `ACTION_OPS` tool calls in one reply (or use the explicit
   `batch` tool, `run_batch` in `tools/actions.py`), up to `MAX_BATCH` (5). The loop stops a batch early if
   the page's *layout* changed (`layout()` strips typed values before comparing) and a later queued step
-  references an element number — because numbers may have shifted.
+  references an element number — because numbers may have shifted. The prompt's navigation block tells the model
+  which steps may go together (none depends on what an earlier one opens) and that `type` focuses its field itself.
+  `video` (a read op) may ride along as the **last** call of such a reply (`BATCH_OPS` = `ACTION_OPS` + `video`):
+  it is skipped like an action when an earlier step failed, was blocked or refused (`batch_stopped`, which the
+  plan-approval refusal now sets too), and, since a read op shows no page, the page view is attached to its result
+  (only when it follows an action in the same reply; a lone `video` is unchanged). The explicit `batch` tool does
+  not take `video`. `videoControl` (`content.js`) waits for the player: up to 4 s for a `<video>` to exist, and – for
+  everything but `play` – up to 8 s in all for it to have loaded and kept the same file for two looks, then re-applies
+  a speed the player reset. Navigation itself is already awaited by `act()` (`waitForLoad` + `settle`).
+  `checks/video_js_check.py` (real `content.js` in headless Chrome, scripted players) asserts those waits.
 - **Token trimming** (`memory/transcript.py`): only the newest page view / screen read is
   kept in full in `messages`; older ones are replaced with a short placeholder (`OLD_PAGE`, `OLD_SCREEN`). When a new
   page view arrives, older tool results keep only their first line (`shrink_old_results`, `brief`), except the newest
@@ -360,6 +369,33 @@ for a smaller `depth` or a narrower `ref` rather than silently truncating.
 `extension/tools/operations.js` tracks `krifyTabs`/`agentTabId`/`openedByKrify` per side-panel session: a task starts
 in whatever tab is currently active, new tabs opened by Krify (or `target="_blank"` links followed
 from its tab) are added to the set, and `close_tab` refuses to close a tab Krify didn't open itself.
+
+### Website → task box bridge (`extension/context/bridge.js`)
+
+The only content script declared in `manifest.json` (every other injection is on demand); it runs on the sites in its
+`matches` (today the CRM, `http://10.10.2.64/*`; add a site by adding a pattern there). A page on that site fills the
+side panel's task box with `window.postMessage({ source: "my-site", type: "krify-fill", text }, location.origin)`.
+The bridge accepts only that exact message from the page itself (`event.source === window`, same origin; anything else,
+e.g. React DevTools, is ignored without an answer), trims `text`, refuses empty or >2000 chars, and
+`chrome.runtime.sendMessage`s `{type: "krify-fill", text}`. The panel's listener (`sidepanel.js`, next to `sendTask`) accepts it only
+when `sender.tab.id === MY_TAB` (a panel belongs to the tab where the icon was clicked, `?tab=<id>`) and puts the text in
+`taskInput` as `.value` – an empty box or the page's own earlier text is replaced, text the user typed is kept (the new text goes
+on a new line). **It never sends a task**: the user presses Send, so the password guard in `start()`, plan approval and
+Allow/Block all apply. The page hears back `{source: "krify", type: "krify-fill-result", ok, reason?}` (`reason`: `empty`,
+`too-long`, `panel-closed` = no Krify panel open on that tab, `reload-page` = the extension was reloaded). Text typed here goes to the
+AI provider and the history like anything in the task box, so a page must never put a password or token in it.
+
+**And back (answers, by button).** Under every `done` answer `offerToSite()` (`sidepanel.js`) adds a **Send to CRM** button – but only
+when this panel's tab has the bridge: it sends `{type: "krify-ping"}` with `chrome.tabs.sendMessage(MY_TAB, …)` and the bridge
+answers `{ok: true}` (no bridge on that tab = rejected = no button, so Krify on other sites is unchanged). **Nothing is sent to
+the page until the user clicks**: the click sends `{type: "krify-answer", status: "done", text}` (the answer without the token line),
+`bridge.js` (which accepts only a well-formed message from this extension) posts `{source: "krify", type: "krify-answer", status, text}`
+to the page and confirms; the button then reads "✓ Sent to CRM", or "Couldn't reach the CRM page – try again" (the tab left the site /
+the extension was reloaded). A question, an error or a stop is never sent. Krify can browse other sites, so what it read there reaches
+the page only when the user chooses. The text is free-form prose and may hold anything Krify read: the page must treat it as untrusted
+text (never `innerHTML`); for fields, ask for JSON in the filled text. (An earlier version forwarded answers automatically for tasks
+that began from a fill; the button replaced it.)
+`checks/login_js_check.py` runs the real `bridge.js` and the panel's listener (`checks/js/bridge_page.html`, `panel_test.js`).
 
 ### Side panel UI (`extension/sidepanel/`)
 

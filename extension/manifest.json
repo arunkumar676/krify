@@ -5,6 +5,9 @@
   "description": "Tell the browser what to do in plain language.",
   "permissions": ["sidePanel", "scripting", "tabs", "storage", "debugger", "geolocation"],
   "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    { "matches": ["http://10.10.2.64/*"], "js": ["context/bridge.js"], "run_at": "document_start" }
+  ],
   "background": { "service_worker": "background.js" },
   "action": { "default_title": "Open Krify" }
 }

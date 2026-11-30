@@ -1140,6 +1140,69 @@ def hybrid_deltas_then_refresh():
                     replies=flips + [tool("done", summary="The form shows errors.")] * 2)
 
 
+# A video call sent in the same reply as the click that opens it (last, so the task ids of the scenarios above
+# – part of the golden text – don't move).
+PLAYING = "Video: playing at 2x, 0:03 / 11:38, sound on"
+
+
+@scenario
+def video_in_a_batch():
+    # `video` alone: just its answer. `video` in the same reply as the click that opens the video: the click's page
+    # view is held back, the video runs after it and the page comes with its answer.
+    return Scenario("video_in_a_batch", "shop", ["open best sellers and play the video at 2x"], plans=[""],
+                    handlers={"video": PLAYING}, moves={("click", 10): "list"}, replies=[
+        tool("video", action="status"),
+        reply(call("click", element=10, label="Best Sellers"), call("video", action="speed", value="2")),
+        tool("done", summary="The video is playing at 2x."),
+    ])
+
+
+@scenario
+def video_skipped_after_failed_click():
+    # The click that should have opened the video failed: the video call must not run (it would act on the old page).
+    def click(browser, args):
+        return Exception("boom") if args.get("element") == 98 else browser.default("click", args)
+    return Scenario("video_skipped_after_failed_click", "shop", ["open best sellers and play the video at 2x"], plans=[""],
+                    handlers={"click": click, "video": PLAYING}, replies=[
+        reply(call("click", element=98, label="x"), call("video", action="speed", value="2")),
+        tool("done", summary="Could not open it."),
+    ])
+
+
+@scenario
+def video_skipped_after_blocked_step():
+    # The user blocked the step before it: no video call.
+    return Scenario("video_skipped_after_blocked_step", "login", ["log me in and play the video"], confirms=[False],
+                    plans=[""], handlers={"video": PLAYING}, replies=[
+        reply(call("type", element=7, text="x", label="Password"), call("video", action="play")),
+        tool("done", summary="Could not sign in."),  # bounced once: the page shows an error
+        tool("done", summary="Could not sign in."),
+    ])
+
+
+@scenario
+def video_skipped_plan_not_approved():
+    # An unapproved plan refuses the click, so the video after it is skipped too – not run on the wrong page.
+    return Scenario("video_skipped_plan_not_approved", "shop", ["compare mouse prices on two sites"], plans=[PLAN],
+                    reviews=[("update", ["Open best sellers", "Set the video speed", "Report"]), ("reject", None)],
+                    handlers={"video": PLAYING}, moves={("click", 10): "list"}, replies=[
+        reply(call("click", element=10, label="Best Sellers"), call("video", action="speed", value="2")),
+        tool("plan", steps=["Open best sellers", "Set the video speed", "Report"]),
+    ])
+
+
+@scenario
+def video_error_after_click():
+    # The click worked but the video call fails (no player found): the AI gets the whole page with the error.
+    def video(browser, args):
+        return Exception("No video on this page")
+    return Scenario("video_error_after_click", "shop", ["open best sellers and play the video at 2x"], plans=[""],
+                    handlers={"video": video}, moves={("click", 10): "list"}, replies=[
+        reply(call("click", element=10, label="Best Sellers"), call("video", action="speed", value="2")),
+        tool("done", summary="There is no video on that page."),
+    ])
+
+
 # ---------- running ----------
 
 # What VIEW_MODE=hybrid adds to Agent/TaskState: with it off these don't exist as far as the golden files go, so

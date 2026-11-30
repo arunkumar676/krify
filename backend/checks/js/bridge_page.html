@@ -1,0 +1,90 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>bridge test page</title>
+<body></body>
+<!-- Run by checks/login_js_check.py in headless Chrome (served over http): the REAL extension/context/bridge.js with a stubbed
+     chrome.runtime. Everything the bridge hands to the side panel lands in window.__forwarded; what the page hears back in
+     window.__replies. -->
+<script>
+  window.__forwarded = [];
+  window.__replies = [];
+  window.__answer = { ok: true }; // what the (fake) side panel answers
+  window.chrome = { runtime: { id: "krify-test-id", onMessage: { addListener: (fn) => { window.__fromPanel = fn; } }, sendMessage: async (message) => {
+    window.__forwarded.push(message);
+    if (window.__answer instanceof Error) throw window.__answer;
+    return window.__answer;
+  } } };
+  window.addEventListener("message", (e) => { if (e.data?.source === "krify") window.__replies.push(e.data); });
+</script>
+<script src="/extension/context/bridge.js"></script>
+<script>
+(async () => {
+  const out = {};
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const attempt = async (data, origin = location.origin) => {
+    window.__forwarded.length = 0;
+    window.__replies.length = 0;
+    window.postMessage(data, origin);
+    await wait(60);
+    return { forwarded: [...window.__forwarded], replies: [...window.__replies] };
+  };
+  const MINE = { source: "my-site", type: "krify-fill" };
+  try {
+    out.ok = await attempt({ ...MINE, text: "  Create invoice for ACME, amount 1200  " });
+
+    // Not for the bridge: other scripts' messages (React DevTools posts here all the time) get no answer at all.
+    out.devtools = await attempt({ source: "react-devtools-bridge", payload: { event: "x" } });
+    out.wrongType = await attempt({ source: "my-site", type: "something-else", text: "x" });
+    out.wrongSource = await attempt({ source: "evil-site", type: "krify-fill", text: "x" });
+    out.notObject = await attempt("krify-fill");
+
+    // For the bridge but bad: answered with a reason, nothing forwarded.
+    out.empty = await attempt({ ...MINE, text: "   " });
+    out.noText = await attempt({ ...MINE });
+    out.notString = await attempt({ ...MINE, text: { a: 1 } });
+    out.tooLong = await attempt({ ...MINE, text: "a".repeat(2001) });
+    out.maxLength = await attempt({ ...MINE, text: "b".repeat(2000) });
+
+    // The side panel's answer reaches the page.
+    window.__answer = { ok: false, reason: "too-long" };
+    out.panelRefuses = await attempt({ ...MINE, text: "hello" });
+    window.__answer = undefined; // no panel for this tab answered
+    out.noAnswer = await attempt({ ...MINE, text: "hello" });
+    window.__answer = new Error("Could not establish connection. Receiving end does not exist.");
+    out.panelClosed = await attempt({ ...MINE, text: "hello" });
+    window.__answer = new Error("Extension context invalidated.");
+    out.reloaded = await attempt({ ...MINE, text: "hello" });
+
+    // Krify → page: what the side panel sends this tab is posted to the page – but only a well-formed message from the extension.
+    const heard = async (message, sender = { id: "krify-test-id" }) => {
+      window.__replies.length = 0;
+      let response;
+      window.__fromPanel(message, sender, (r) => { response = r; });
+      await wait(60);
+      return { posted: [...window.__replies], response };
+    };
+    out.answers = {};
+    for (const status of ["done", "ask", "error", "stopped"]) {
+      out.answers[status] = await heard({ type: "krify-answer", status, text: `text for ${status}` });
+    }
+    out.answers.multiline = await heard({ type: "krify-answer", status: "done", text: "Found 3\n- a\n- b\n- <b>c</b>" });
+    out.answers.ping = await heard({ type: "krify-ping" });
+    // not from this extension / not for us: ignored, no response at all
+    out.answers.otherExtension = await heard({ type: "krify-answer", status: "done", text: "x" }, { id: "another-extension" });
+    out.answers.otherPing = await heard({ type: "krify-ping" }, { id: "another-extension" });
+    out.answers.noSender = await heard({ type: "krify-answer", status: "done", text: "x" }, {});
+    out.answers.wrongType = await heard({ type: "krify-fill", status: "done", text: "x" });
+    out.answers.noMessage = await heard(undefined);
+    // ours but malformed: refused with { ok: false }, nothing posted
+    out.answers.wrongStatus = await heard({ type: "krify-answer", status: "weird", text: "x" });
+    out.answers.noStatus = await heard({ type: "krify-answer", text: "x" });
+    out.answers.notText = await heard({ type: "krify-answer", status: "done", text: { a: 1 } });
+  } catch (e) {
+    out.crash = String((e && e.stack) || e);
+  }
+  const pre = document.createElement("pre");
+  pre.id = "result";
+  pre.textContent = JSON.stringify(out);
+  document.body.append(pre);
+})();
+</script>

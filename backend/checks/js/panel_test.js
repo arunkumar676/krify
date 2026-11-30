@@ -81,6 +81,79 @@ try {
   await wait(100);
   out.removed = { sites: Object.keys(window.__store.logins || {}), note: $("loginNote").textContent };
 
+  // Text from the user's own website (the bridge's { type: "krify-fill" }): goes in the task box, is never sent, only this
+  // panel's own tab (?tab=1) may fill it, and the text is never read as HTML. The panel is busy here: filling still works.
+  const fire = (message, sender = { tab: { id: 1 } }) => {
+    let reply;
+    for (const listener of window.__onMessage) listener(message, sender, (r) => (reply = r));
+    return reply;
+  };
+  const fill = (text, sender) => fire({ type: "krify-fill", text }, sender);
+  const box = () => $("taskInput").value;
+  window.__sent.length = 0;
+  $("taskInput").value = "";
+  out.fill = { listeners: window.__onMessage.length };
+  out.fill.first = [fill("Create invoice for ACME"), box()];
+  out.fill.second = [fill("  Create invoice for Globex  "), box()]; // the page's own earlier text is replaced
+  $("taskInput").value = "my own note";
+  out.fill.keepsTyped = [fill("Third"), box()];
+  out.fill.noDuplicate = [fill("Third"), box()];
+  $("taskInput").value = "";
+  out.fill.otherTab = [fill("from another tab", { tab: { id: 2 } }), box()];
+  out.fill.noTab = [fill("from the background", {}), box()];
+  out.fill.otherType = [fire({ type: "something-else", text: "x" }), box()];
+  out.fill.empty = [fill("   "), box()];
+  out.fill.notText = [fill({ a: 1 }), box()];
+  out.fill.tooLong = [fill("a".repeat(2001)), box()];
+  out.fill.maxLength = [fill("b".repeat(2000)), box().length];
+  $("taskInput").value = "";
+  out.fill.html = [fill('<img src=x onerror="window.__xss=1">'), box(), !!document.querySelector("img[src=x]"), !!window.__xss];
+  out.fill.tasksSent = window.__sent.filter((m) => m.type === "task").length;
+
+  // An answer gets a "Send to CRM" button when this panel's tab has the bridge (a ping says so); nothing is sent to the page
+  // until the click. Everything the panel tells its tab is collected in window.__toTab.
+  const server = (message) => window.__ws.onmessage({ data: JSON.stringify(message) });
+  const toTab = () => window.__toTab.splice(0).map((t) => [t.tabId, t.message.type, t.message.status, t.message.text]);
+  const buttons = () => [...document.querySelectorAll(".entry.done button.to-site")];
+  $("newBtn").click(); // a clean chat
+  window.__bridge = "present";
+  window.__toTab = [];
+  out.site = {};
+  server({ type: "done", text: "Created invoice 42\n· used 1.2k tokens (3 requests)" });
+  await wait(80);
+  out.site.first = { traffic: toTab(), buttons: buttons().map((b) => b.textContent), entry: buttons()[0]?.parentElement.firstChild?.textContent || buttons()[0]?.parentElement.textContent };
+  buttons()[0].click();
+  await wait(80);
+  out.site.clicked = { traffic: toTab(), label: buttons()[0].textContent, disabled: buttons()[0].disabled };
+
+  // No bridge on the tab (Krify on another site): no button, nothing sent.
+  window.__bridge = "none";
+  server({ type: "done", text: "Answer on another site" });
+  await wait(80);
+  out.site.noBridge = { buttons: buttons().length, traffic: toTab().map((t) => t[1]) };
+
+  // The tab left the CRM between the answer and the click: the button says so and can be pressed again.
+  window.__bridge = "present";
+  server({ type: "done", text: "Fourth answer" });
+  await wait(80);
+  toTab();
+  window.__bridge = "none";
+  buttons()[1].click();
+  await wait(80);
+  out.site.failed = { label: buttons()[1].textContent, disabled: buttons()[1].disabled, traffic: toTab().map((t) => t[1]) };
+  window.__bridge = "present";
+  buttons()[1].click();
+  await wait(80);
+  out.site.retried = { label: buttons()[1].textContent, traffic: toTab() };
+
+  // A question, an error and a stop are never sent to the page, and have no button.
+  server({ type: "ask", text: "Which customer?" });
+  server({ type: "error", text: "Something broke" });
+  server({ type: "stopped" });
+  await wait(80);
+  out.site.others = { buttons: buttons().length, traffic: toTab() };
+  out.site.html = [...document.querySelectorAll(".entry.done")].map((e) => e.textContent);
+
   // Which saved login covers a page: the site itself or a parent domain – never a look-alike name or a bare TLD.
   const logins = await import("/extension/tools/logins.js");
   window.__store.logins = { "example.com": { username: "u1", password: "p1" }, "other.org": { username: "u2", password: "p2" } };

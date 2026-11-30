@@ -220,6 +220,13 @@ input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:foc
 .entry.done { background: var(--surface-2); border: 1px solid var(--line); }
 .entry.ask { background: var(--warn-soft); border: 1px solid var(--warn-line); }
 .entry.error, .entry.stopped { background: var(--bad-soft); border: 1px solid var(--bad-line); }
+/* "Send to CRM" under an answer (offerToSite): hands the answer to the page the panel belongs to */
+.entry.done button.to-site {
+  display: block; margin-top: 8px; font-size: 12.5px; font-weight: 600;
+  background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text);
+}
+.entry.done button.to-site:hover:not(:disabled) { filter: brightness(1.1); }
+.entry.done button.to-site:disabled { background: var(--ok-soft); border-color: var(--ok-line); color: var(--ok-text); cursor: default; opacity: 1; }
 
 /* what Krify is doing: quiet lines on a timeline, lined up with the bubbles */
 .entry.step {

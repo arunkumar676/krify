@@ -30,7 +30,8 @@ ASSERT_JOBS = [("llm_report", "checks.llm_report_check"),
                ("salvage", "checks.salvage_check"),
                ("followup", "checks.followup_check"),
                ("login", "checks.login_check"),
-               ("login_js", "checks.login_js_check")]  # must exit 0; no golden file (login_js needs Chrome: skipped without)
+               ("login_js", "checks.login_js_check"),
+               ("video_js", "checks.video_js_check")]  # must exit 0; no golden file (the *_js ones need Chrome: skipped without)
 
 
 def main():
