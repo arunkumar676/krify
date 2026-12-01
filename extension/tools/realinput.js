@@ -146,12 +146,14 @@ export async function realDrag(tabId, from, to) {
 }
 
 /** Type text for real into whatever is focused (a Sheets cell, the Name box...).
- *  "\t" presses Tab and "\n" presses Enter, so a whole row can be typed at once. */
-export async function realType(tabId, text) {
+ *  "\t" presses Tab and "\n" presses Enter, so a whole row can be typed at once.
+ *  `softNewline`: "\n" presses Shift+Enter instead – for a text box on an ordinary page, where a real Enter would
+ *  SEND the message (ChatGPT, Claude...) or start a new block, so a multi-line text would land piece by piece. */
+export async function realType(tabId, text, { softNewline = false } = {}) {
   await attach(tabId);
   for (const ch of String(text)) {
     if (ch === "\t") await pressOnce(tabId, parseKey("Tab"));
-    else if (ch === "\n") await pressOnce(tabId, parseKey("Enter"));
+    else if (ch === "\n") await pressOnce(tabId, parseKey(softNewline ? "Shift+Enter" : "Enter"));
     else if (/^[a-z0-9]$/i.test(ch)) await pressOnce(tabId, parseKey(ch === ch.toUpperCase() && /[A-Z]/.test(ch) ? `Shift+${ch}` : ch));
     else await send(tabId, "Input.insertText", { text: ch }); // symbols, spaces, other languages
   }

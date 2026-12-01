@@ -10,6 +10,10 @@
    box and is never sent, only this panel's own tab may fill it, the text is never read as HTML, and the page hears
    back why a fill didn't work.
    And back: an answer gets a "Send to CRM" button (only on a tab with the bridge), and only the click posts it to the page.
+4) A long prompt that must reach a chat UNCHANGED: the bridge's `krify-open-chat` makes the panel open the chat itself with the
+   prompt in the address (never typed by the AI, never in the task box), and a newline typed into a rich-text box is a soft
+   line break (content.js `type`, realinput.js `realType`) so the text lands as ONE input instead of one block / one sent
+   message per line.
 Skipped (exit 0) when there is no Chrome. Prints "ok" lines (the run.py job fails on any assertion)."""
 
 import functools
@@ -52,6 +56,7 @@ def result_of(url):
 
 
 out = result_of(PAGE.as_uri())
+typing = result_of(PAGE.with_name("typing_page.html").as_uri())
 
 # 1. one-page sign-in
 one = out["one"]
@@ -128,6 +133,7 @@ try:
     base = f"http://127.0.0.1:{server.server_address[1]}"
     panel = result_of(f"{base}/__panel__?tab=1")
     bridge = result_of(f"{base}/backend/checks/js/bridge_page.html")
+    realtype = result_of(f"{base}/backend/checks/js/realtype_page.html")
 finally:
     server.shutdown()
 
@@ -232,3 +238,60 @@ retried = site["retried"]
 assert retried["label"] == "✓ Sent to CRM" and retried["traffic"] == [[1, "krify-answer", "done", "Fourth answer"]], retried
 assert site["others"] == {"buttons": 2, "traffic": []}, f"a question, an error and a stop get no button and send nothing: {site['others']}"
 print("ok: an answer gets a Send to CRM button (only where the bridge is); the click – and only the click – hands it to the page")
+
+# 4. a long prompt that must reach a chat unchanged: opening the chat (bridge → panel), and newlines typed into a rich-text box
+CHAT_RESULT = "krify-open-chat-result"
+OPEN = lambda **message: [{"type": "krify-open-chat", **message}]
+op = bridge["open"]
+assert op["ok"]["forwarded"] == OPEN(prompt="Research X\nLine two", task="Read the answer"), op["ok"]  # trimmed, newline kept
+assert op["ok"]["replies"] == [{"source": "krify", "type": CHAT_RESULT, "ok": True}], op["ok"]
+for name in ("noTask", "blankTask", "taskNotString"):
+    assert op[name]["forwarded"] == OPEN(prompt="p"), f"{name}: the optional task is only forwarded when it is real text: {op[name]}"
+for name in ("empty", "noPrompt", "notString", "textIsNotAPrompt"):
+    assert op[name] == {"forwarded": [], "replies": [{"source": "krify", "type": CHAT_RESULT, "ok": False, "reason": "empty"}]}, (name, op[name])
+for name in ("tooLong", "taskTooLong"):
+    assert op[name] == {"forwarded": [], "replies": [{"source": "krify", "type": CHAT_RESULT, "ok": False, "reason": "too-long"}]}, (name, op[name])
+assert op["maxLength"]["forwarded"] == OPEN(prompt="b" * 4000), "4000 characters of prompt are allowed"
+assert op["wrongSource"] == {"forwarded": [], "replies": []}, f"only the site's own message is acted on: {op['wrongSource']}"
+for name, reason in (("openPanelRefuses", "open-failed"), ("openNoAnswer", "panel-closed"), ("openPanelClosed", "panel-closed"),
+                     ("openReloaded", "reload-page")):
+    assert bridge[name]["replies"] == [{"source": "krify", "type": CHAT_RESULT, "ok": False, "reason": reason}], (name, bridge[name])
+print("ok: bridge – krify-open-chat: only our own message, prompt trimmed with its newlines kept, bad ones answered with a reason")
+
+c = panel["chat"]
+url = c["expectedUrl"]
+assert url.startswith("https://chatgpt.com/?q=") and "%0A" in url and "%F0%9F%98%80" in url and "%26" in url and "%23" in url, url
+assert c["ok"][0] == {"ok": True} and c["ok"][1] == [{"url": url, "active": True, "windowId": 1, "index": 1, "openerTabId": 1}], c["ok"]
+assert c["ok"][2] == "Read the answer", f"only the short task is in the box – the prompt travels in the address: {c['ok'][2]!r}"
+assert c["noTask"] == [{"ok": True}, 1, ""], c["noTask"]
+assert c["keepsTyped"] == [{"ok": True}, "my own note\nRead the answer"], c["keepsTyped"]
+assert c["otherTab"] == [None, 0, ""] and c["noTab"] == [None, 0], f"only this panel's own tab may open it: {c['otherTab']} {c['noTab']}"
+for name in ("empty", "notString"):
+    assert c[name] == [{"ok": False, "reason": "empty"}, 0], (name, c[name])
+assert c["noPrompt"] == [{"ok": False, "reason": "empty"}, 0, ""], f"a task alone opens nothing and fills nothing: {c['noPrompt']}"
+for name in ("tooLong", "addressTooLong"):
+    assert c[name] == [{"ok": False, "reason": "too-long"}, 0], f"{name}: nothing opened: {c[name]}"
+assert c["taskTooLong"] == [{"ok": False, "reason": "too-long"}, 0, ""], c["taskTooLong"]
+assert c["chromeRefuses"] == [{"ok": False, "reason": "open-failed"}, ""], f"no tab, so no task text either: {c['chromeRefuses']}"
+assert c["html"] == [{"ok": True}, "<b>bold</b>", False, False], f"text stays text: {c['html']}"
+assert c["tasksSent"] == 0, "opening the chat must never start a task"
+print("ok: the panel opens the chat itself with the prompt in the address (newlines, emoji, & and # encoded), puts only the short task in the box, never sends")
+
+# a newline typed into a rich-text box is a soft line break: ONE block, not one per line (old behaviour kept as the control)
+for name, breaks, text in (("instant", 3, "Line one Line two Line four"), ("animated", 1, "ab cd"), ("windows", 2, "Line one Line two Line three")):
+    got = typing[name]
+    assert got["result"]["ok"], (name, got)
+    assert (got["blocks"], got["breaks"], got["text"]) == (0, breaks, text), f"{name}: line breaks, not new blocks: {got}"
+assert (typing["single"]["blocks"], typing["single"]["breaks"], typing["single"]["text"]) == (0, 0, "just one line"), typing["single"]
+nl = typing["noLineBreak"]
+assert (nl["blocks"], nl["breaks"], nl["text"]) == (0, 0, "Line one Line two"), f"an editor without line breaks gets a space, not a block: {nl}"
+assert typing["control"]["blocks"] == 1 and typing["control"]["breaks"] == 0, f"Chrome no longer splits insertText('\\n') into blocks – the checks above prove nothing: {typing['control']}"
+assert typing["textarea"]["result"]["ok"] and typing["textarea"]["value"] == "first\nsecond", typing["textarea"]
+print("ok: content.js type – a newline in a rich-text box is a soft line break (one block; the old insertText gave one per line); textarea unchanged")
+
+assert realtype["enter"] == [["a", 0], ["Enter", 0], ["b", 0]], f"Docs/Sheets: \\n is still an Enter: {realtype['enter']}"
+assert realtype["soft"] == [["a", 0], ["Enter", 8], ["b", 0]], f"softNewline: Shift+Enter, which never sends a chat message: {realtype['soft']}"
+assert realtype["softTab"] == [["a", 0], ["Tab", 0], ["b", 0], ["Enter", 8], ["c", 0]], realtype["softTab"]
+assert realtype["noNewline"] == [["h", 0], ["i", 0], "text: ", ["t", 0], ["h", 0], ["e", 0], ["r", 0], ["e", 0]], realtype["noNewline"]
+assert realtype["defaults"] == [["Enter", 0]], realtype["defaults"]
+print("ok: realinput.js realType – \\n is Enter by default (Docs/Sheets) and Shift+Enter with softNewline; Tab and plain text unchanged")

@@ -34,6 +34,23 @@ export function resetTabs() {
   elementFrame.clear();
 }
 
+/** Opens `url` in a new tab Krify owns – WITHOUT the AI. A website asked for it through the bridge (`krify-open-chat`) and
+ *  the address must reach the browser exactly as built: a model asked to open a 2,000-character address re-types it from
+ *  memory. The tab joins Krify's tabs (after this panel's own, which stays [0] = the starting tab), so a task started
+ *  afterwards sees it in [Tabs] and can switch to it; and it may be closed again, like any tab Krify opened. */
+export async function openKrifyTab(url) {
+  const mine = MY_TAB === null ? null : await chrome.tabs.get(MY_TAB).catch(() => null);
+  const tab = await chrome.tabs.create({
+    url,
+    active: true,
+    ...(mine ? { windowId: mine.windowId, index: mine.index + 1, openerTabId: mine.id } : {}),
+  });
+  if (mine && !krifyTabs.includes(mine.id)) krifyTabs.push(mine.id);
+  if (!krifyTabs.includes(tab.id)) krifyTabs.push(tab.id);
+  openedByKrify.add(tab.id);
+  return tab;
+}
+
 chrome.tabs.onRemoved.addListener((tabId) => {
   const i = krifyTabs.indexOf(tabId);
   if (i !== -1) krifyTabs.splice(i, 1);
@@ -320,8 +337,11 @@ async function callInPage(fnName, args = [], tabId = null, frameId = null) {
           window.__krify.unrestricted = unrestricted;
           window.__krify.sameTab = sameTab;
           if (name !== "setWorking") window.__krify.setWorking(glow); // re-show after page loads
-          return { ok: true, value: await window.__krify[name](...a) };
+          const value = await window.__krify[name](...a);
+          // A new-tab link the click followed with the Same tab switch off: the page can't open it (see newTabLink).
+          return { ok: true, value, openTab: window.__krify.takeNewTab?.() || "" };
         } catch (err) {
+          window.__krify.takeNewTab?.();
           return { ok: false, error: err.message };
         }
       },
@@ -343,7 +363,21 @@ async function callInPage(fnName, args = [], tabId = null, frameId = null) {
   const res = result?.result;
   if (!res) throw new Error("No answer from the page. Try again.");
   if (!res.ok) throw new Error(res.error);
+  if (res.openTab) await openInNewTab(res.openTab, tab.id);
   return res.value;
+}
+
+// A link that opens a new tab, with "Open links in the same tab" off. A script's click can't open it
+// (Chrome's pop-up blocker only allows a new tab after a real click), so the extension opens it, from
+// the tab the click was in, in front like a normal new-tab link – and Krify works there from now on.
+async function openInNewTab(url, openerTabId) {
+  const tab = await chrome.tabs.create({ url, openerTabId, active: true });
+  if (working && openerTabId === agentTabId && !krifyTabs.includes(tab.id)) { // (onCreated usually did this already)
+    krifyTabs.push(tab.id);
+    openedByKrify.add(tab.id);
+    agentTabId = tab.id;
+  }
+  redirectNote = ` – the link opens a new tab, so Krify opened it in a new tab (${url}) and is working there now`;
 }
 
 const clickWord = (button, count) =>
@@ -611,7 +645,10 @@ export const operations = {
     if (!(await callInPage("focusCheck", [element]))) {
       throw new Error(`Couldn't put the cursor in [${element}] – nothing was typed.`);
     }
-    await realType(tab.id, String(text ?? ""));
+    // Google Docs/Sheets: "\n" is an Enter (that is how a row/paragraph is typed). Anywhere else – this point is only
+    // reached there when a rich-text editor ignored the in-page insert – a real Enter would send a chat box's
+    // message line by line, so a newline is a soft line break and the text stays ONE input.
+    await realType(tab.id, String(text ?? ""), { softNewline: !needsRealInput(tab.url) });
     if (submit) await realKey(tab.id, "Enter");
     edited();
     await sleep(300);

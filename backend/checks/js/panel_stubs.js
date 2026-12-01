@@ -3,7 +3,7 @@
 window.__sent = [];
 window.__store = {};
 const done = (value) => Promise.resolve(value);
-const tab = { id: 1, windowId: 1, active: true, url: "https://members.example.com/data", title: "Market data" };
+const tab = { id: 1, windowId: 1, index: 0, active: true, url: "https://members.example.com/data", title: "Market data" };
 const anything = new Proxy(function () {}, {
   get: (_, key) => (key === "then" ? undefined : anything),
   apply: () => done({}),
@@ -17,7 +17,12 @@ window.chrome = withFallback({
   }) }),
   // sendMessage = what the panel tells the page's bridge (extension/context/bridge.js), kept in window.__toTab. window.__bridge
   // = "present" (answers a ping and confirms an answer) or "none" (no bridge on the tab: Chrome rejects the message).
+  // create = a tab Krify opens by itself (the bridge's krify-open-chat), kept in window.__created; window.__createFails makes Chrome refuse.
   tabs: withFallback({ query: () => done([tab]), get: () => done(tab), update: () => done(tab),
+    create: (properties) => {
+      (window.__created ||= []).push(properties);
+      return window.__createFails ? Promise.reject(new Error("Tabs cannot be edited right now.")) : done({ id: 7, windowId: 1, index: 1, ...properties });
+    },
     sendMessage: (tabId, message) => {
       (window.__toTab ||= []).push({ tabId, message });
       return window.__bridge === "none" ? Promise.reject(new Error("Could not establish connection. Receiving end does not exist.")) : done({ ok: true });

@@ -1,5 +1,5 @@
 import { currentLocation, initLocation } from "./location.js";
-import { beginTask, MY_TAB, resetTabs, runOperation, setWorking, showAgentTab, showMyTab } from "../tools/operations.js";
+import { beginTask, MY_TAB, openKrifyTab, resetTabs, runOperation, setWorking, showAgentTab, showMyTab } from "../tools/operations.js";
 import { allLogins, maskUser, removeLogin, saveLogin, savedSites, siteOf } from "../tools/logins.js";
 
 // The Krify server: the shared office server by default. Each person can change it under
@@ -444,18 +444,50 @@ async function start() {
 // Only the tab this panel belongs to may fill it, and the text is untrusted: set as .value, never as HTML.
 const FILL_MAX = 2000;
 let lastFill = ""; // the last text a page put in the box, so a second click replaces it instead of piling up
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type !== "krify-fill" || MY_TAB === null || sender.tab?.id !== MY_TAB) return;
-  const text = typeof message.text === "string" ? message.text.trim() : "";
-  if (!text || text.length > FILL_MAX) {
-    sendResponse({ ok: false, reason: text ? "too-long" : "empty" });
-    return;
-  }
+function fillTaskBox(text) {
   const typed = taskInput.value.trim();
   if (!typed || typed === lastFill) taskInput.value = text; // an empty box, or the page's own earlier text
   else if (!typed.endsWith(text)) taskInput.value = `${typed}\n${text}`; // never overwrite what the user typed
   lastFill = text;
   taskInput.focus();
+}
+
+// The same bridge also asks to OPEN the chat with a long prompt ({ type: "krify-open-chat", prompt, task? }). The prompt goes
+// into the address (`?q=`) and is opened by this code – never typed by the AI, which would re-type it from memory (re-flowing
+// the lines, and retrying when the page moves under it) – so it lands as ONE input. The optional short `task` (written by the
+// page, not the prompt) goes in the task box like a fill; the user still presses Send. The prompt is not put in the task box,
+// so it is not in Krify's task history – but it IS in the address, so it is in the browser's own history for that tab.
+const CHAT_URL = "https://chatgpt.com/?q=";
+const OPEN_CHAT_MAX_PROMPT = 4000; // characters (the bridge enforces the same)
+const OPEN_CHAT_MAX_URL = 6000; // the finished address: a reverse proxy in front of the site rejects a longer one (HTTP 414)
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const type = message?.type;
+  if ((type !== "krify-fill" && type !== "krify-open-chat") || MY_TAB === null || sender.tab?.id !== MY_TAB) return;
+
+  if (type === "krify-open-chat") {
+    const prompt = typeof message.prompt === "string" ? message.prompt.trim() : "";
+    const task = typeof message.task === "string" ? message.task.trim() : "";
+    const url = CHAT_URL + encodeURIComponent(prompt);
+    if (!prompt) return void sendResponse({ ok: false, reason: "empty" });
+    if (prompt.length > OPEN_CHAT_MAX_PROMPT || url.length > OPEN_CHAT_MAX_URL || task.length > FILL_MAX) {
+      return void sendResponse({ ok: false, reason: "too-long" });
+    }
+    openKrifyTab(url)
+      .then(() => {
+        if (task) fillTaskBox(task);
+        sendResponse({ ok: true });
+      })
+      .catch(() => sendResponse({ ok: false, reason: "open-failed" }));
+    return true; // the answer comes once the tab is open
+  }
+
+  const text = typeof message.text === "string" ? message.text.trim() : "";
+  if (!text || text.length > FILL_MAX) {
+    sendResponse({ ok: false, reason: text ? "too-long" : "empty" });
+    return;
+  }
+  fillTaskBox(text);
   sendResponse({ ok: true });
 });
 

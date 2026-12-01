@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>typing test page</title>
+<body></body>
+<!-- Run by checks/login_js_check.py in headless Chrome: the REAL extension/context/content.js, no extension needed.
+     A newline typed into a rich-text box (ChatGPT's, Claude's...) must be a SOFT line break (<br>), never a new block:
+     a chat box sends on a real Enter and other editors start a new paragraph, so a multi-line text would land piece by
+     piece instead of as ONE input. -->
+<script src="../../../extension/context/content.js"></script>
+<script>
+(async () => {
+  const out = {};
+  const k = window.__krify;
+  const attempt = async (fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false, error: e.message }; } };
+  const BOX = `<div id="ed" contenteditable="true" role="textbox" aria-label="Ask ChatGPT"></div>`;
+  const idOf = async () => (await k.getPageModel()).elements[0].id; // numbers the page's elements, as the AI's view does
+  const shape = (el) => ({
+    html: el.innerHTML,
+    blocks: el.querySelectorAll("div, p").length, // a paragraph break makes one of these
+    breaks: el.querySelectorAll("br").length,
+    text: el.innerText.replace(/\s+/g, " ").trim(),
+  });
+  const typeInto = async (text, { animate }) => {
+    document.body.innerHTML = BOX;
+    k.animate = animate;
+    const id = await idOf();
+    const result = await attempt(() => k.type(id, text, false));
+    return { result, ...shape(document.getElementById("ed")) };
+  };
+
+  const TEXT = "Line one\nLine two\n\nLine four";
+  out.instant = await typeInto(TEXT, { animate: false });
+  out.animated = await typeInto("ab\ncd", { animate: true }); // one character at a time, like a person
+  out.windows = await typeInto("Line one\r\nLine two\rLine three", { animate: false }); // CRLF / CR are newlines too
+  out.single = await typeInto("just one line", { animate: false });
+
+  // An editor that won't take a line break: a space keeps the words apart (never a paragraph, never run together).
+  const real = document.execCommand.bind(document);
+  document.execCommand = (name, ...rest) => (name === "insertLineBreak" ? false : real(name, ...rest));
+  out.noLineBreak = await typeInto("Line one\nLine two", { animate: false });
+  document.execCommand = real;
+
+  // CONTROL – what the old code did (insertText with "\n"): Chrome starts a new block. If Chrome ever stops doing this the
+  // checks above would pass for the wrong reason, so this must keep showing the split.
+  document.body.innerHTML = BOX;
+  const control = document.getElementById("ed");
+  control.focus();
+  getSelection().selectAllChildren(control);
+  document.execCommand("insertText", false, "Line one\nLine two");
+  out.control = shape(control);
+
+  // A plain <textarea> is a multi-line field by nature: its newlines are kept as they always were.
+  document.body.innerHTML = `<textarea id="ta" aria-label="Notes"></textarea>`;
+  k.animate = false;
+  const ta = await attempt(async () => k.type(await idOf(), "first\nsecond", false));
+  out.textarea = { result: ta, value: document.getElementById("ta").value };
+
+  document.body.innerHTML = "";
+  const pre = document.createElement("pre");
+  pre.id = "result";
+  pre.textContent = JSON.stringify(out);
+  document.body.append(pre);
+})().catch((e) => { document.body.innerHTML = `<pre id="result">${JSON.stringify({ crash: String(e && e.stack || e) })}</pre>`; });
+</script>

@@ -320,6 +320,8 @@ attached). This is detached automatically when a task ends (`setWorking(false)` 
 a user clicking "Cancel" on the yellow bar permanently blocks real input for the rest of that task
 (`cancelled` flag in `realinput.js`).
 
+**Newlines in typed text are soft line breaks, except in Google Docs/Sheets.** A `\n` typed into a rich-text box (ChatGPT's, Claude's…) must not be a paragraph break or an Enter: Chrome's `insertText("\n")` starts a new block (`Line one<div>Line two</div>` – a 4-line text became 3 blocks) and a real Enter *sends* a chat box's message, so a multi-line text landed piece by piece instead of as ONE input. `content.js` `type()` therefore inserts `insertLineBreak` (a `<br>`; a space if the editor refuses it) for each newline, and `realType(tabId, text, { softNewline: true })` presses Shift+Enter. `operations.js` `type` passes `softNewline` for its real-keyboard fallback (an editor that ignored the in-page insert) everywhere but `needsRealInput()` pages, where `\n` stays an Enter – that is how a Sheets row is typed; `type_here` always keeps `\n` = Enter, as its tool text says. A plain `<textarea>` keeps its newlines. `checks/js/typing_page.html` and `realtype_page.html` cover it (the typing page also keeps the old `insertText` behaviour as a control).
+
 ### Content script as "eyes" (`extension/context/content.js`)
 
 Injected on demand into the active page. Walks the DOM for a fixed `SELECTOR` list of interactive
@@ -370,6 +372,16 @@ for a smaller `depth` or a narrower `ref` rather than silently truncating.
 in whatever tab is currently active, new tabs opened by Krify (or `target="_blank"` links followed
 from its tab) are added to the set, and `close_tab` refuses to close a tab Krify didn't open itself.
 
+The side panel's **Same tab** switch (`chrome.storage.local` `sameTab`, on by default, read per call by `sameTabOn()`)
+decides what a link that would open a new tab does. On: `inThisTab()` in `content.js` retargets it to `_self` for the click
+(`keepInThisTab`), and a tab that still opens (`window.open`) is brought back by the `onCreated` listener. Off: a click is a
+script's, not a person's, so Chrome's pop-up blocker silently drops a `target="_blank"` link (the click "did nothing") –
+`newTabLink()` cancels that blocked default and leaves the address in `takeNewTab()`, `callInPage` returns it with the
+result, and `openInNewTab()` opens it with `chrome.tabs.create` (opener = Krify's tab, so Krify works there from then on).
+A page that handles the click itself (`preventDefault`), a `download` link, and non-http(s) links are left alone. Not covered:
+a form with `target="_blank"` and a page script's own `window.open` – both stay blocked without a real click (`real=true` on `click` uses
+the real mouse and opens them normally).
+
 ### Website → task box bridge (`extension/context/bridge.js`)
 
 The only content script declared in `manifest.json` (every other injection is on demand); it runs on the sites in its
@@ -385,6 +397,8 @@ Allow/Block all apply. The page hears back `{source: "krify", type: "krify-fill-
 `too-long`, `panel-closed` = no Krify panel open on that tab, `reload-page` = the extension was reloaded). Text typed here goes to the
 AI provider and the history like anything in the task box, so a page must never put a password or token in it.
 
+**Opening a chat with a long prompt (`krify-open-chat`).** A text that must reach a site UNCHANGED does not go through the AI: asked to "paste" a ~1,900-character prompt, the model re-types it from memory as a `type` argument – re-flowing it (a CRM prompt with 0 newlines came back with 19) – and when the page changes under it (`chat.openai.com` 308-redirects to `chatgpt.com`, so every element number goes stale) it types the whole text again, up to three times (seen in `backend/krify.db`, tasks 447–449). So the page posts `{ source: "my-site", type: "krify-open-chat", prompt, task? }`. `bridge.js` validates it like a fill (trimmed; empty → `empty`; `prompt` > 4000 or `task` > 2000 chars → `too-long`; a non-string `task` is ignored) and forwards it; the panel (same listener as `krify-fill`, own tab only) builds `https://chatgpt.com/?q=` + `encodeURIComponent(prompt)` (refused as `too-long` above 6000 characters of address – a reverse proxy answers 414, on the very page it opens), opens it with `openKrifyTab()` in `tools/operations.js` – **no AI involved**, the tab joins `krifyTabs` right after this panel's own tab so a task started later sees it in [Tabs] and can switch to it – and only then puts the short `task` (written by the page, e.g. "read ChatGPT's answer") in the task box like a fill. It still **never sends a task**. The page hears back `{source: "krify", type: "krify-open-chat-result", ok, reason?}` (the fill reasons plus `open-failed`). Not verified against the live site (no test was run against chatgpt.com): whether `?q=` only fills the box or also sends, and the longest prompt it accepts – so the page's `task` must cover both ("if it was not sent yet, press send once – do not retype it"). The prompt is in the address, so it is in the browser's history for that tab (not in Krify's task history). To open another chat site, change `CHAT_URL` in `sidepanel.js`.
+
 **And back (answers, by button).** Under every `done` answer `offerToSite()` (`sidepanel.js`) adds a **Send to CRM** button – but only
 when this panel's tab has the bridge: it sends `{type: "krify-ping"}` with `chrome.tabs.sendMessage(MY_TAB, …)` and the bridge
 answers `{ok: true}` (no bridge on that tab = rejected = no button, so Krify on other sites is unchanged). **Nothing is sent to
@@ -395,7 +409,7 @@ the extension was reloaded). A question, an error or a stop is never sent. Krify
 the page only when the user chooses. The text is free-form prose and may hold anything Krify read: the page must treat it as untrusted
 text (never `innerHTML`); for fields, ask for JSON in the filled text. (An earlier version forwarded answers automatically for tasks
 that began from a fill; the button replaced it.)
-`checks/login_js_check.py` runs the real `bridge.js` and the panel's listener (`checks/js/bridge_page.html`, `panel_test.js`).
+`checks/login_js_check.py` runs the real `bridge.js` and the panel's listener (`checks/js/bridge_page.html`, `panel_test.js`). It also covers `krify-open-chat` (bridge validation, the address the panel builds, the tab it opens) and the newline handling above.
 
 ### Side panel UI (`extension/sidepanel/`)
 

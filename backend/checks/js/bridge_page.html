@@ -45,6 +45,24 @@
     out.tooLong = await attempt({ ...MINE, text: "a".repeat(2001) });
     out.maxLength = await attempt({ ...MINE, text: "b".repeat(2000) });
 
+    // Opening the chat with a long prompt: same rules as a fill, and the prompt travels as given (trimmed, newlines kept) –
+    // the bridge never reflows it. `task` is optional and only a string counts.
+    const OPEN = { source: "my-site", type: "krify-open-chat" };
+    out.open = {
+      ok: await attempt({ ...OPEN, prompt: "  Research X\nLine two  ", task: "  Read the answer  " }),
+      noTask: await attempt({ ...OPEN, prompt: "p" }),
+      blankTask: await attempt({ ...OPEN, prompt: "p", task: "   " }),
+      taskNotString: await attempt({ ...OPEN, prompt: "p", task: { a: 1 } }),
+      empty: await attempt({ ...OPEN, prompt: "   " }),
+      noPrompt: await attempt({ ...OPEN }),
+      notString: await attempt({ ...OPEN, prompt: { a: 1 } }),
+      tooLong: await attempt({ ...OPEN, prompt: "a".repeat(4001) }),
+      maxLength: await attempt({ ...OPEN, prompt: "b".repeat(4000) }),
+      taskTooLong: await attempt({ ...OPEN, prompt: "p", task: "t".repeat(2001) }),
+      wrongSource: await attempt({ source: "evil-site", type: "krify-open-chat", prompt: "x" }),
+      textIsNotAPrompt: await attempt({ ...OPEN, text: "I sent text, not a prompt" }),
+    };
+
     // The side panel's answer reaches the page.
     window.__answer = { ok: false, reason: "too-long" };
     out.panelRefuses = await attempt({ ...MINE, text: "hello" });
@@ -54,6 +72,16 @@
     out.panelClosed = await attempt({ ...MINE, text: "hello" });
     window.__answer = new Error("Extension context invalidated.");
     out.reloaded = await attempt({ ...MINE, text: "hello" });
+
+    // …and for the chat: the panel's answer (and its reasons) reach the page under the chat's own result type.
+    window.__answer = { ok: false, reason: "open-failed" };
+    out.openPanelRefuses = await attempt({ ...OPEN, prompt: "hello" });
+    window.__answer = undefined;
+    out.openNoAnswer = await attempt({ ...OPEN, prompt: "hello" });
+    window.__answer = new Error("Could not establish connection. Receiving end does not exist.");
+    out.openPanelClosed = await attempt({ ...OPEN, prompt: "hello" });
+    window.__answer = new Error("Extension context invalidated.");
+    out.openReloaded = await attempt({ ...OPEN, prompt: "hello" });
 
     // Krify → page: what the side panel sends this tab is posted to the page – but only a well-formed message from the extension.
     const heard = async (message, sender = { id: "krify-test-id" }) => {

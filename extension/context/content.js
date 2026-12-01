@@ -1232,6 +1232,17 @@ if (!window.__krify) {
       .join("; ");
   }
 
+  // The window name a link/form (attr "target") or submit button (attr "formtarget") would open in, when
+  // that is a new tab: target="_blank", a page-wide <base target>, a name no frame on this page has.
+  // "" for this page, its parent/top page or a frame on this page.
+  function newTabTargetOf(node, attr) {
+    const own = (node.getAttribute(attr) || "").trim();
+    const target = own || (attr === "target" ? document.querySelector("base[target]")?.getAttribute("target") || "" : "");
+    if (!target || /^_(self|parent|top)$/i.test(target)) return "";
+    if (target !== "_blank" && document.querySelector(`iframe[name="${CSS.escape(target)}"], frame[name="${CSS.escape(target)}"]`)) return "";
+    return target;
+  }
+
   // A link or form that would open a new tab (target="_blank", a page-wide <base target>, a submit
   // button's formtarget): point it at this tab for the click, then put it back. Named targets that are
   // frames on this page are left alone. Returns the undo (a no-op when nothing changed).
@@ -1239,9 +1250,7 @@ if (!window.__krify) {
     const undo = [];
     const retarget = (node, attr) => {
       const own = (node.getAttribute(attr) || "").trim();
-      const target = own || (attr === "target" ? document.querySelector("base[target]")?.getAttribute("target") || "" : "");
-      if (!target || /^_(self|parent|top)$/i.test(target)) return;
-      if (target !== "_blank" && document.querySelector(`iframe[name="${CSS.escape(target)}"], frame[name="${CSS.escape(target)}"]`)) return;
+      if (!newTabTargetOf(node, attr)) return;
       undo.push(() => (own ? node.setAttribute(attr, own) : node.removeAttribute(attr)));
       node.setAttribute(attr, "_self");
     };
@@ -1255,9 +1264,42 @@ if (!window.__krify) {
     return () => undo.forEach((fn) => fn());
   }
 
-  // Runs a click/submit with new-tab links kept in this tab, when the side panel's switch is on.
+  // The address of a link Krify clicked that would open a new tab, for the extension to open (see
+  // newTabLink); "" when there is none. `takeNewTab()` hands it over once.
+  let pendingNewTab = "";
+
+  // The side panel's switch is OFF: a link that opens a new tab must open one. But Krify's click is a
+  // script's, not a person's, and Chrome's pop-up blocker silently drops a new tab opened without a real
+  // click – the click "did nothing". So the click runs with the link's own opening cancelled and the
+  // address is handed to the extension (`takeNewTab`), which opens the tab. A page that handles the click
+  // itself (preventDefault, e.g. a router) is left alone. Other kinds of links are just clicked.
+  function newTabLink(el, fn) {
+    const link = el.closest?.("a[href], area[href]");
+    const url = link && !link.hasAttribute("download") && newTabTargetOf(link, "target") && /^https?:$/i.test(link.protocol) ? link.href : "";
+    if (!url) return fn();
+    let reached = false;
+    let pageHandled = false;
+    const last = (e) => { // after the page's own handlers
+      reached = true;
+      pageHandled = e.defaultPrevented;
+      e.preventDefault();
+    };
+    window.addEventListener("click", last, { once: true });
+    let result;
+    try {
+      result = fn();
+    } finally {
+      window.removeEventListener("click", last);
+    }
+    if (reached ? !pageHandled : result !== false) pendingNewTab = url;
+    return result;
+  }
+
+  // Runs a click/submit: with the side panel's "Same tab" switch on, new-tab links are kept in this tab;
+  // off, they are opened as a new tab (by the extension).
   function inThisTab(el, fn) {
-    const undo = window.__krify.sameTab ? keepInThisTab(el) : () => {};
+    if (!window.__krify.sameTab) return newTabLink(el, fn);
+    const undo = keepInThisTab(el);
     try {
       return fn();
     } finally {
@@ -2639,6 +2681,14 @@ if (!window.__krify) {
 
     animate: false,
 
+    // The address of the new-tab link just clicked (the "Same tab" switch is off), once – for operations.js
+    // to open; "" if the last action didn't click one. Read after every call, so it never lingers.
+    takeNewTab() {
+      const url = pendingNewTab;
+      pendingNewTab = "";
+      return url;
+    },
+
     // When `unrestricted` is on, the caps below (MAX_ELEMENTS/MAX_TEXT/MAX_SCREEN_TEXT/
     // MAX_FIND_CHARS/MAX_TREE_CHARS) are skipped – full page data instead of the token-saving
     // defaults. Set by operations.js on every call, from a side-panel toggle (sidepanel.js).
@@ -2722,14 +2772,25 @@ if (!window.__krify) {
         const norm = (s) => String(s).replace(/\s+/g, " ").trim();
         sel.selectAllChildren(el); // typing replaces what's there
         if (norm(el.innerText || "")) document.execCommand("delete");
+        // A newline in the text is a SOFT line break (Shift+Enter), never a paragraph break or an Enter:
+        // chat boxes (ChatGPT, Claude...) send on a real Enter and other editors start a new block per
+        // paragraph, so a multi-line text would be sent – or cut into blocks – piece by piece instead of
+        // landing as ONE input. An editor that won't take a line break gets a space, so words never run together.
+        const typed = String(text ?? "").replace(/\r\n?/g, "\n");
+        const put = (piece) => (piece === "\n"
+          ? document.execCommand("insertLineBreak") || document.execCommand("insertText", false, " ")
+          : document.execCommand("insertText", false, piece));
         if (this.animate) {
-          const delay = Math.min(60, 1500 / Math.max(text.length, 1));
-          for (const ch of text) {
-            document.execCommand("insertText", false, ch);
+          const delay = Math.min(60, 1500 / Math.max(typed.length, 1));
+          for (const ch of typed) {
+            put(ch);
             await sleep(delay);
           }
-        } else if (text) {
-          document.execCommand("insertText", false, text);
+        } else if (typed) {
+          typed.split("\n").forEach((part, i) => {
+            if (i) put("\n");
+            if (part) put(part);
+          });
         }
         if (text && !norm(el.innerText || "").includes(norm(text))) {
           throw new Error(`Text didn't register in [${id}] (the editor ignored the DOM insert).`);

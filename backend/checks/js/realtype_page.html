@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>real keyboard test page</title>
+<body></body>
+<!-- Run by checks/login_js_check.py in headless Chrome: the REAL extension/tools/realinput.js with a stubbed chrome.debugger.
+     Every key the extension would press for real lands in `keys`. A "\n" is an Enter (Google Docs/Sheets: that is how a row is
+     typed) unless `softNewline` is on – then it is Shift+Enter, because a real Enter SENDS a chat box's message. -->
+<script>
+  window.__calls = [];
+  window.chrome = { debugger: {
+    onDetach: { addListener() {} },
+    attach: async () => {},
+    detach: async () => {},
+    sendCommand: async (target, method, params) => { window.__calls.push({ method, params }); },
+  } };
+</script>
+<script type="module">
+  const out = {};
+  try {
+    const { realType } = await import("/extension/tools/realinput.js");
+    // Every real key DOWN, as [key, modifiers] (modifiers: 8 = Shift); text typed with insertText as its own entry.
+    const typed = async (text, options) => {
+      window.__calls.length = 0;
+      await realType(1, text, options);
+      return window.__calls
+        .filter((c) => (c.method === "Input.dispatchKeyEvent" && c.params.type !== "keyUp") || c.method === "Input.insertText")
+        .map((c) => (c.method === "Input.insertText" ? `text:${c.params.text}` : [c.params.key, c.params.modifiers]));
+    };
+    out.enter = await typed("a\nb");                                   // the documented default: a real Enter
+    out.soft = await typed("a\nb", { softNewline: true });             // Shift+Enter
+    out.softTab = await typed("a\tb\nc", { softNewline: true });       // Tab is still a Tab
+    out.noNewline = await typed("hi there", { softNewline: true });     // nothing to change
+    out.defaults = await typed("\n", {});
+  } catch (e) {
+    out.crash = String((e && e.stack) || e);
+  }
+  const pre = document.createElement("pre");
+  pre.id = "result";
+  pre.textContent = JSON.stringify(out);
+  document.body.append(pre);
+</script>

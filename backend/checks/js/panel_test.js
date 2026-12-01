@@ -110,6 +110,46 @@ try {
   out.fill.html = [fill('<img src=x onerror="window.__xss=1">'), box(), !!document.querySelector("img[src=x]"), !!window.__xss];
   out.fill.tasksSent = window.__sent.filter((m) => m.type === "task").length;
 
+  // Opening the chat with a long prompt (the bridge's { type: "krify-open-chat" }): the PROMPT goes into the address of a new
+  // tab that Krify opens itself – never through the task box or the AI – and only the short task text is put in the box.
+  // Same gates as a fill: this panel's own tab only, never sent, never read as HTML. Answered once the tab is open.
+  const openChat = async (message, sender = { tab: { id: 1 } }) => {
+    window.__created = [];
+    let reply; // (fire() reads the answer straight away; this one arrives after the tab is open)
+    for (const listener of window.__onMessage) listener({ type: "krify-open-chat", ...message }, sender, (r) => (reply = r));
+    await wait(40);
+    return reply;
+  };
+  const PROMPT = "You are an expert.\nTarget: Ünï 😀 & co = 100%?#\n1. Do it.";
+  const CHAT = "https://chatgpt.com/?q=";
+  $("taskInput").value = "";
+  window.__sent.length = 0;
+  const answers = {};
+  answers.ok = [await openChat({ prompt: PROMPT, task: "Read the answer" }), [...window.__created], box()];
+  $("taskInput").value = "";
+  answers.noTask = [await openChat({ prompt: PROMPT }), window.__created.length, box()];
+  $("taskInput").value = "my own note";
+  answers.keepsTyped = [await openChat({ prompt: PROMPT, task: "Read the answer" }), box()];
+  $("taskInput").value = "";
+  answers.otherTab = [await openChat({ prompt: PROMPT, task: "x" }, { tab: { id: 2 } }), window.__created.length, box()];
+  answers.noTab = [await openChat({ prompt: PROMPT }, {}), window.__created.length];
+  answers.empty = [await openChat({ prompt: "   " }), window.__created.length];
+  answers.notString = [await openChat({ prompt: { a: 1 } }), window.__created.length];
+  answers.noPrompt = [await openChat({ task: "only a task" }), window.__created.length, box()];
+  answers.tooLong = [await openChat({ prompt: "a".repeat(4001) }), window.__created.length];
+  // Short in characters but not in the address: every "é" becomes six characters once encoded, and a longer address than
+  // ~6000 characters is refused by the site's reverse proxy (HTTP 414) – on the very page this opens.
+  answers.addressTooLong = [await openChat({ prompt: "é".repeat(2000) }), window.__created.length];
+  answers.taskTooLong = [await openChat({ prompt: "p", task: "t".repeat(2001) }), window.__created.length, box()];
+  window.__createFails = true;
+  answers.chromeRefuses = [await openChat({ prompt: PROMPT, task: "Read the answer" }), box()];
+  window.__createFails = false;
+  answers.html = [await openChat({ prompt: '<img src=x onerror="window.__xss=1">', task: "<b>bold</b>" }), box(),
+    !!document.querySelector("img[src=x]"), !!window.__xss];
+  answers.tasksSent = window.__sent.filter((m) => m.type === "task").length;
+  answers.expectedUrl = CHAT + encodeURIComponent(PROMPT);
+  out.chat = answers;
+
   // An answer gets a "Send to CRM" button when this panel's tab has the bridge (a ping says so); nothing is sent to the page
   // until the click. Everything the panel tells its tab is collected in window.__toTab.
   const server = (message) => window.__ws.onmessage({ data: JSON.stringify(message) });
