@@ -201,6 +201,15 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   `options`/`items` prop (current fiber, ≤3 components up) without opening anything. Non-React sites
   fall back to the options `pickInCustomDropdown` saw when it last opened that dropdown (`seenOptions`).
   Either way the line reads `dropdown "…" (options: a, b, …, +N more)`.
+- **The `video` tool (media group)** – `videoControl` in `content.js`: play, pause, speed, seek, mute/unmute, volume, loop on any
+  page's `<video>`; on YouTube also quality (720p/1080p/4k/auto/list), captions (on/off/language/list), theater, miniplayer,
+  autoplay, next/previous and fullscreen. YouTube's player functions (`#movie_player.setPlaybackQualityRange`, `setVolume`,
+  caption `setOption`) only exist in the page's own JS world, so they go over a `krify:player` / `krify:player-result` event pair
+  to `pagehook.js` (same idea as `krify:options`); the player buttons (captions, theater, autoplay, next) are clicked in
+  `content.js`. Fullscreen is the exception: Chrome refuses it unless a real key press asked for it, so `operations.js` presses
+  "f" through `chrome.debugger` (`realKey`). Every action reads the state back and returns it (`Quality: asked for 720p, now 720p`);
+  a failure is an error text the model must report, never a silent success. A YouTube tab opened before the extension was
+  reloaded has no `krify:player` listener: the reply says to reload the page.
 - **Whole forms in one call (`fill_form`, forms group)**: the AI sends every field by its [Form] name plus the
   submit button's text; `ToolsMixin.fill_form` (`tools/actions.py`, pure helpers in `tools/form_fill.py`) finds each
   field by name on a fresh page view (numbers may shift), fills it through `do_action` (all guards and Allow/Block

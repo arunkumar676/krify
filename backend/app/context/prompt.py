@@ -59,7 +59,7 @@ RECORDS = """- "(+N more items in this list … get_records)" = a list cut short
 LOGIN = """- 🔑 = the user saved a login for this site: when the page asks to sign in (a sign-in form, or "🔒 LOGIN WALL" – click its sign-in link first), call saved_login. You never see the username or password; a two-step sign-in needs saved_login again at the next step. If the page still asks for it after two tries, ask_user with login=true."""
 
 # media: the video tool
-MEDIA = """- A video on the page (play, pause, speed, seek, mute): use video – not the player's Settings menu or buttons. Then check its reply (e.g. "playing at 2x")."""
+MEDIA = """- A video on the page (play, pause, speed, seek, mute, volume, loop; on YouTube also quality, captions, theater, miniplayer, fullscreen, autoplay, next/previous): use video – not the player's Settings menu or buttons. Then check its reply (e.g. "playing at 2x"); if it says it failed or didn't change, tell the user, don't claim success."""
 
 # reading: read_article (an article page: Mozilla Readability in the extension, numbered paragraphs)
 READING = """- PAGE article (news, blog, docs, guide): use read_article, not scroll + read_text. Summary: read_article whole=true, and if it stops early, again from the next unread paragraph – summarise only once "Read so far" says the whole article. A fact: read_article (outline with paragraph numbers [pN]), then from/to for that section."""
@@ -85,7 +85,7 @@ SHOPPING = """- Only the exact product asked for (iPhone 16 is not iPhone 16e): 
 - Report the listed price; bank/exchange offers separately ("₹66,405 with bank offer")."""
 
 # Topic "youtube": direct addresses, sent only while Show animations is off (nobody watches the steps; URL_TOPICS).
-YOUTUBE = """- YouTube: skip the search box, open_url the address: search youtube.com/results?search_query=word+word (+ between words); video youtube.com/watch?v=ID (add &t=90s to start at 90 s); channel youtube.com/@name or youtube.com/@name/videos. To open one search result, open_url its watch?v= link. A URL only opens a page: like, subscribe, comment, save still need clicks."""
+YOUTUBE = """- YouTube: skip the search box, open_url the address: search youtube.com/results?search_query=word+word (+ between words); a clip youtube.com/watch?v=ID (add &t=90s to start at 90 s); channel youtube.com/@name or youtube.com/@name/videos. To open one search result, open_url its watch?v= link. A URL only opens a page: like, subscribe, comment, save still need clicks."""
 
 FACTS_TAIL = """- Only your newest read of each site is kept: note facts right away.
 - Counting: use the page's own total ("Showing 1–10 of 42", "Contacts (42)"), never only the rows you see. Many pages: count one page and the pages, and show the sum ("12 × 20 + 17 = 257"). Check a number the user gives against the page."""
@@ -135,17 +135,23 @@ TOPIC_WORDS = {
         re.I),
 }
 # What a page shows when it's a shop: a price (currency sign + number).
-PAGE_WORDS = {"shopping": re.compile(r"[₹$€£]\s?\d")}
+PAGE_WORDS = {
+    "shopping": re.compile(r"[₹$€£]\s?\d"),
+    "youtube": re.compile(r"youtube\.com", re.I),
+}
 
 
-def task_topics(task):
-    """Topics the task's own words call for ('cheapest iphone 16 on amazon' → shopping)."""
-    return {topic for topic, words in TOPIC_WORDS.items() if words.search(task or "")}
+def task_topics(task, animations=True):
+    """Topics the task's own words call for ('cheapest iphone 16 on amazon' → shopping). With animations on,
+    the URL-shortcut topics (URL_TOPICS) are left out: the user watches the steps, so Krify clicks as before."""
+    return {topic for topic, words in TOPIC_WORDS.items()
+            if words.search(task or "") and (not animations or topic not in URL_TOPICS)}
 
 
-def page_topics(view):
+def page_topics(view, animations=True):
     """Topics the current page view calls for (it shows prices → shopping), whatever the task said."""
-    return {topic for topic, words in PAGE_WORDS.items() if words.search(view or "")}
+    return {topic for topic, words in PAGE_WORDS.items()
+            if words.search(view or "") and (not animations or topic not in URL_TOPICS)}
 
 
 def rules(groups=None, topics=None):

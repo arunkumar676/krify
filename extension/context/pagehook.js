@@ -48,6 +48,86 @@ if (!window.__krifyHook) {
     return null;
   }
 
+  // ---- YouTube's player: its functions (quality, caption language, volume) are properties of the #movie_player
+  // element that only the page's own world can call. content.js sends "krify:player" (detail: JSON string
+  // {action, value}) and gets "krify:player-result" back at once (detail: JSON string {text} or {error}).
+  const QUALITY = { tiny: "144p", small: "240p", medium: "360p", large: "480p", hd720: "720p", hd1080: "1080p",
+    hd1440: "1440p", hd2160: "2160p (4K)", hd2880: "2880p (5K)", highres: "4320p (8K)", auto: "Auto" };
+  const QUALITY_ID = { 144: "tiny", 240: "small", 360: "medium", 480: "large", 720: "hd720", 1080: "hd1080",
+    1440: "hd1440", 2160: "hd2160", 2880: "hd2880", 4320: "highres" };
+  const label = (id) => QUALITY[id] || id;
+
+  function qualityId(value) {
+    let v = String(value || "").toLowerCase().replace(/[\s_-]/g, "");
+    if (v === "auto") return "auto";
+    if (v === "4k") v = "2160";
+    if (v === "8k") v = "4320";
+    if (v === "hd") v = "720";
+    return QUALITY_ID[parseInt(v.replace(/p.*$/, ""), 10)] || null;
+  }
+
+  function playerCall({ action, value }) {
+    const p = document.getElementById("movie_player");
+    if (!p || typeof p.getAvailableQualityLevels !== "function") return { error: "This page has no YouTube player." };
+    switch (action) {
+      case "quality?": {
+        const levels = (p.getAvailableQualityLevels() || []).filter((l) => l !== "auto");
+        return { now: label(p.getPlaybackQuality()), available: levels.map(label) };
+      }
+      case "quality": {
+        const id = qualityId(value);
+        const levels = p.getAvailableQualityLevels() || [];
+        const names = levels.filter((l) => l !== "auto").map(label).join(", ");
+        if (!id) return { error: `"${value}" isn't a quality – use e.g. 720p, 1080p, 4k, auto or list. This video has: ${names}.` };
+        if (id !== "auto" && !levels.includes(id)) return { error: `${label(id)} isn't available for this video. It has: ${names}.` };
+        p.setPlaybackQualityRange(id, id);
+        if (typeof p.setPlaybackQuality === "function") p.setPlaybackQuality(id);
+        return { text: label(id) };
+      }
+      case "tracks": {
+        const list = p.getOption("captions", "tracklist") || [];
+        return { tracks: list.map((t) => `${t.languageName?.simpleText || t.displayName || t.languageName || t.languageCode} (${t.languageCode})`) };
+      }
+      case "track": {
+        const want = String(value || "").toLowerCase().trim();
+        p.loadModule("captions");
+        const list = p.getOption("captions", "tracklist") || [];
+        const name = (t) => String(t.languageName?.simpleText || t.displayName || t.languageName || "").toLowerCase();
+        const track = list.find((t) => t.languageCode?.toLowerCase() === want) ||
+          list.find((t) => name(t) === want) || list.find((t) => name(t).startsWith(want));
+        if (!track) {
+          const names = list.map((t) => `${t.languageName?.simpleText || t.displayName || t.languageCode} (${t.languageCode})`);
+          return { error: names.length ? `No "${value}" captions. This video has: ${names.join(", ")}.`
+                                       : "The caption languages aren't loaded yet – try again in a second." };
+        }
+        p.setOption("captions", "track", track);
+        return { text: track.languageName?.simpleText || track.displayName || track.languageCode };
+      }
+      case "volume": {
+        const now = typeof p.getVolume === "function" ? p.getVolume() : 100;
+        const text = String(value).trim();
+        const n = /^[+-]/.test(text) ? now + parseFloat(text) : parseFloat(text);
+        if (!Number.isFinite(n)) return { error: `"${value}" isn't a volume – use 0–100, +10 or -10.` };
+        const level = Math.max(0, Math.min(100, Math.round(n)));
+        p.setVolume(level);
+        if (level > 0 && p.isMuted?.()) p.unMute();
+        return { text: String(level) };
+      }
+      default:
+        return { error: `unknown player action "${action}"` };
+    }
+  }
+
+  document.addEventListener("krify:player", (event) => {
+    let result;
+    try {
+      result = playerCall(JSON.parse(event.detail || "{}"));
+    } catch (error) {
+      result = { error: String(error?.message || error) };
+    }
+    document.dispatchEvent(new CustomEvent("krify:player-result", { detail: JSON.stringify(result) }));
+  }, true);
+
   document.addEventListener("krify:options", (event) => {
     const el = event.composedPath?.()[0] || event.target;
     let found = null;

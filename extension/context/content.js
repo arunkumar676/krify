@@ -2595,6 +2595,36 @@ if (!window.__krify) {
         const total = parts.reduce((sum, n) => sum * 60 + n, 0);
         return sign === "+" ? video.currentTime + total : sign === "-" ? video.currentTime - total : total;
       };
+      const onYouTube = /(^|\.)youtube\.com$/.test(location.hostname);
+      const needYouTube = (what) => {
+        if (!onYouTube) throw new Error(`${what} can only be set directly on YouTube. Use the player's own Settings menu here.`);
+      };
+      // on/off words → true/false (`otherwise` when none is given)
+      const flag = (text, otherwise = true) => {
+        const t = String(text ?? "").trim();
+        if (/^(off|false|no|disable\w*|0|exit|stop|hide)/i.test(t)) return false;
+        if (/^(on|true|yes|enable\w*|1|start|show)/i.test(t)) return true;
+        return otherwise;
+      };
+      // A YouTube player button: it must be there and not hidden (no captions, no playlist → no button).
+      const ytButton = (selector, missing) => {
+        const button = document.querySelector(selector);
+        if (!button || getComputedStyle(button).display === "none") throw new Error(missing);
+        return button;
+      };
+      // Ask YouTube's own player (pagehook.js, in the page's world). null = that script isn't in the page yet.
+      const playerCall = (name, val = "") => {
+        let out = null;
+        const take = (e) => {
+          try { out = JSON.parse(e.detail); } catch { out = null; }
+        };
+        document.addEventListener("krify:player-result", take, { once: true });
+        document.dispatchEvent(new CustomEvent("krify:player", { detail: JSON.stringify({ action: name, value: val }) }));
+        document.removeEventListener("krify:player-result", take);
+        if (!out) throw new Error("The page can't be controlled yet – reload the YouTube page once and try again.");
+        if (out.error) throw new Error(out.error);
+        return out;
+      };
       switch (String(action).toLowerCase()) {
         case "play":
           await video.play();
@@ -2619,8 +2649,102 @@ if (!window.__krify) {
           break;
         case "status":
           break;
+        case "loop":
+          video.loop = flag(value);
+          return `Video: loop ${video.loop ? "on" : "off"} (it repeats when it ends)`;
+        case "volume": {
+          if (!String(value).trim()) throw new Error("volume needs a value: 0–100, +10 or -10");
+          if (onYouTube) {
+            const level = playerCall("volume", value).text; // YouTube keeps its own slider in step
+            return `Volume: ${level}%${Number(level) === 0 ? " (silent)" : ""}`;
+          }
+          const text = String(value).trim();
+          const n = /^[+-]/.test(text) ? video.volume * 100 + parseFloat(text) : parseFloat(text);
+          if (!Number.isFinite(n)) throw new Error(`"${value}" isn't a volume – use 0–100, +10 or -10.`);
+          video.volume = Math.max(0, Math.min(1, n / 100));
+          if (video.volume > 0) video.muted = false;
+          return `Volume: ${Math.round(video.volume * 100)}%`;
+        }
+        case "quality": {
+          needYouTube("Quality");
+          if (!String(value).trim() || /^list/i.test(String(value))) {
+            const q = playerCall("quality?");
+            return `Quality: now ${q.now}. This video has: ${q.available.join(", ")}, Auto.`;
+          }
+          const asked = playerCall("quality", value).text;
+          await sleep(900); // the player switches when its buffer allows
+          const q = playerCall("quality?");
+          const note = asked === "Auto" || q.now === asked ? "" : " – YouTube is still switching, check with status in a moment";
+          return `Quality: asked for ${asked}, now ${q.now}${note}`;
+        }
+        case "captions": {
+          needYouTube("Captions");
+          const text = String(value ?? "").trim();
+          if (/^list/i.test(text)) {
+            const tracks = playerCall("tracks").tracks;
+            return tracks.length ? `Caption languages: ${tracks.join(", ")}` : "No caption languages listed (turn captions on first, or the video has none).";
+          }
+          const button = ytButton(".ytp-subtitles-button", "This video has no captions.");
+          const isOn = () => button.getAttribute("aria-pressed") === "true";
+          const language = text && !/^(on|off|true|false|yes|no|enable\w*|disable\w*|show|hide|1|0)$/i.test(text);
+          const want = language ? true : flag(text);
+          if (isOn() !== want) {
+            button.click();
+            await sleep(600);
+          }
+          if (want && language) {
+            const set = playerCall("track", text).text;
+            await sleep(400);
+            return `Captions: on (${set})`;
+          }
+          return `Captions: ${isOn() ? "on" : "off"}`;
+        }
+        case "theater": {
+          needYouTube("Theater mode");
+          const page = document.querySelector("ytd-watch-flexy");
+          const want = flag(value);
+          if (page?.hasAttribute("theater") !== want) {
+            ytButton(".ytp-size-button", "No theater-mode button on this page.").click();
+            await sleep(600);
+          }
+          return `Theater mode: ${page?.hasAttribute("theater") ? "on" : "off"}`;
+        }
+        case "miniplayer": {
+          needYouTube("The mini-player");
+          ytButton(".ytp-miniplayer-button", "No mini-player button on this page.").click();
+          await sleep(700);
+          return `Mini-player: ${document.querySelector("ytd-miniplayer")?.hasAttribute("active") ? "on" : "asked for (can't confirm it opened)"}`;
+        }
+        case "autoplay": {
+          needYouTube("Autoplay");
+          const button = ytButton(".ytp-autonav-toggle-button", "This page has no autoplay switch.");
+          const isOn = () => button.getAttribute("aria-checked") === "true";
+          if (isOn() !== flag(value)) {
+            button.click();
+            await sleep(400);
+          }
+          return `Autoplay next video: ${isOn() ? "on" : "off"}`;
+        }
+        case "next":
+        case "previous": {
+          needYouTube("Next/previous");
+          const next = String(action).toLowerCase() === "next";
+          const button = ytButton(next ? ".ytp-next-button" : ".ytp-prev-button",
+            next ? "There is no next video here (no playlist or up-next). Open one from the list." :
+              "There is no previous video here (not in a playlist). Use go_back.");
+          const before = location.href;
+          button.click();
+          for (let i = 0; i < 8 && location.href === before; i++) await sleep(300);
+          return location.href === before ? `Clicked ${next ? "next" : "previous"}, but the page didn't change yet.` :
+            `Went to the ${next ? "next" : "previous"} video: ${document.title}`;
+        }
+        case "fullscreen":
+          // Chrome only allows fullscreen from a real keypress, so operations.js presses "f" for real.
+          if (document.activeElement?.matches?.("input, textarea, select, [contenteditable]")) document.activeElement.blur();
+          return `Fullscreen: ${document.fullscreenElement ? "on" : "off"}`;
         default:
-          throw new Error("action must be play, pause, speed, seek, mute, unmute or status");
+          throw new Error("action must be play, pause, speed, seek, mute, unmute, volume, loop, status, or on YouTube: " +
+            "quality, captions, theater, miniplayer, fullscreen, autoplay, next, previous");
       }
       await sleep(300); // let the player apply it (some players reset the speed: the state below says what stuck)
       const state = video.paused ? "paused" : "playing";

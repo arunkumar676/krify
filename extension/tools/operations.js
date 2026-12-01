@@ -467,7 +467,20 @@ export const operations = {
     elementFrame.clear();
     return callInPage("findElements", [query], null, 0);
   },
-  video: ({ action, value } = {}) => callInPage("videoControl", [action, value ?? ""], null, 0),
+  async video({ action, value } = {}) {
+    const show = () => callInPage("videoControl", [action, value ?? ""], null, 0);
+    if (String(action).toLowerCase() !== "fullscreen") return show();
+    // Fullscreen: Chrome only grants it for a real keypress (a click made by a script is refused), so press "f"
+    // (YouTube's key for it; Chrome's yellow "debugging" bar shows while Krify is attached) when the state differs.
+    const isOn = (text) => /Fullscreen: on/.test(text);
+    const want = !/^(off|false|no|exit|stop)/i.test(String(value ?? "").trim());
+    const before = await show();
+    if (isOn(before) === want) return before;
+    await realKey((await webTab()).id, "f");
+    await sleep(700);
+    const after = await show();
+    return isOn(after) === want ? after : `${after} – the page didn't change; this player may not use the F key.`;
+  },
   find_text: ({ query } = {}) => {
     elementFrame.clear();
     return callInPage("findText", [query], null, 0);
