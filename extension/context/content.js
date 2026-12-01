@@ -1461,6 +1461,10 @@ if (!window.__krify) {
     const searchy = /[?&](q|k|query|search|s|keyword|keywords|text)=/i.test(location.search) ||
       /search/i.test(location.pathname) || !!results;
     if (cardCount >= 3 && searchy) return "search results";
+    // Clearly an article even with many repeated boxes (Wikipedia's tables and link lists, a news page's
+    // "related stories"): Readability says so, the page has many long paragraphs, and no shop button.
+    const shop = numbered.some((n) => /add to (cart|bag|basket)|buy now/i.test(n.text));
+    if (cardCount >= 5 && !shop && longParagraphs(ARTICLE_PARAGRAPHS) >= ARTICLE_PARAGRAPHS && readerable()) return "article";
     if (cardCount >= 5) return "list";
     if (cardCount < 3 && numbered.some((n) => /add to (cart|bag|basket)|buy now/i.test(n.text))) return "product";
     const fields = numbered.filter((n) => /^(input|textarea|select)/.test(n.text) && n.el.closest("form")).length;
@@ -1480,6 +1484,19 @@ if (!window.__krify) {
   const NOT_ARTICLE = "(Not an article: no main body of text found on this page. Use read_text or find_text.)";
   const BLOCKS = "h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,tr,figcaption,dt,dd";
   let articleCache = null; // { key, article }: the numbers stay the same between calls on one page
+
+  const ARTICLE_PARAGRAPHS = 10; // long paragraphs (LONG_PARAGRAPH+ characters) that make a page with many boxes an article
+  const LONG_PARAGRAPH = 200;
+
+  // How many long paragraphs of text the page has outside its menus, sidebars and footer (counting stops at `enough`).
+  function longParagraphs(enough) {
+    let count = 0;
+    for (const p of document.getElementsByTagName("p")) {
+      if (p.closest("nav, aside, footer, header, [role=navigation], [role=complementary], [role=contentinfo]")) continue;
+      if ((p.textContent || "").trim().length >= LONG_PARAGRAPH && ++count >= enough) break;
+    }
+    return count;
+  }
 
   function readerable() {
     try {
