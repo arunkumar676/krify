@@ -84,6 +84,9 @@ SHOPPING = """- Only the exact product asked for (iPhone 16 is not iPhone 16e): 
 - Several versions/prices (storage, size) and the user didn't choose: note each with its price, then ask_user with those options ("Flipkart: 128GB ₹59,900, 256GB ₹69,900. Which one?").
 - Report the listed price; bank/exchange offers separately ("₹66,405 with bank offer")."""
 
+# Topic "youtube": direct addresses, sent only while Show animations is off (nobody watches the steps; URL_TOPICS).
+YOUTUBE = """- YouTube: skip the search box, open_url the address: search youtube.com/results?search_query=word+word (+ between words); video youtube.com/watch?v=ID (add &t=90s to start at 90 s); channel youtube.com/@name or youtube.com/@name/videos. To open one search result, open_url its watch?v= link. A URL only opens a page: like, subscribe, comment, save still need clicks."""
+
 FACTS_TAIL = """- Only your newest read of each site is kept: note facts right away.
 - Counting: use the page's own total ("Showing 1–10 of 42", "Contacts (42)"), never only the rows you see. Many pages: count one page and the pages, and show the sum ("12 × 20 + 17 = 257"). Check a number the user gives against the page."""
 
@@ -121,8 +124,11 @@ ALWAYS = [CORE, NAVIGATION, DROPDOWNS, LISTS, ANSWERS]
 # Rule blocks that depend on what the task is about, not on a tool group: sent when the task's words or the
 # page call for them (task_topics / page_topics), then kept for the whole chat (like tool groups, so the
 # prompt only grows). topics=None = every block.
-TOPICS = {"shopping": SHOPPING}
+TOPICS = {"shopping": SHOPPING, "youtube": YOUTUBE}
+# Topics about shortcuts for when nobody watches: only chosen while the side panel's Show animations is off.
+URL_TOPICS = {"youtube"}
 TOPIC_WORDS = {
+    "youtube": re.compile(r"\b(youtube|youtu\.be)\b", re.I),
     "shopping": re.compile(
         r"\b(prices?|costs?|cheap\w*|expensive|buy\w*|purchas\w*|orders?|products?|compare|comparison|deals?|"
         r"discounts?|offers?|amazon|flipkart|ebay|walmart|myntra|shop\w*|cart|rs\.?|inr|usd|rupees?|dollars?)\b|[₹$€£]",

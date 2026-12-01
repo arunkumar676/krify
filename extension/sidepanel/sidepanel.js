@@ -440,7 +440,9 @@ async function sendTask(text) {
   await beginTask(); // Krify works in the tab you're looking at
   setBusy(true);
   // `logins`: only WHICH sites have a saved login, so the AI can be told one exists – never a username or password.
-  send({ type: "task", text, model: selectedModel, location: currentLocation(), logins: await savedSites() });
+  // `animations`: the Show animations switch. Off = nobody watches the steps, so the AI may use direct URLs.
+  send({ type: "task", text, model: selectedModel, location: currentLocation(), logins: await savedSites(),
+         animations: cursorToggle.checked });
 }
 
 // The page needs the user to sign in (the AI asked with ask_user login=true). Krify never asks for the password in

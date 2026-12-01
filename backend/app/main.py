@@ -214,6 +214,7 @@ async def websocket_endpoint(ws: WebSocket):
                     log.info("Task (%s): %s", model, msg.get("text"))
                     location = msg.get("location") if isinstance(msg.get("location"), dict) else None
                     agent.saved_logins = login_sites(msg.get("logins"))
+                    agent.animations = msg.get("animations") is not False  # an older panel sends none: treat as on
                     task = asyncio.create_task(run_task(msg.get("text", ""), model, location))
                     running["task"] = task
             elif kind == "confirm_result":

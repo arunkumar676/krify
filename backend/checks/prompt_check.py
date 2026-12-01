@@ -51,7 +51,26 @@ for size in range(len(OPTIONAL) + 1):
                     problems.append(f"groups {sorted(groups)}, topics {sorted(topics)}: the '{topic}' block is {'missing' if topic in topics else 'sent'}")
             checked += 1
 
-if prompt.system_prompt(None) != prompt.system_prompt({"basic", *OPTIONAL}, set(prompt.TOPICS)):
+# URL_TOPICS (the YouTube address rules) are chosen only while Show animations is off.
+for topic in prompt.URL_TOPICS:
+    if topic not in prompt.TOPICS:
+        problems.append(f"URL_TOPICS has '{topic}', which isn't a topic")
+yt_task, yt_view = "search youtube for iphone 16e review", "PAGE https://www.youtube.com/results?search_query=x"
+for got, want, what in (
+    (prompt.task_topics(yt_task, animations=True), set(), "task, animations on"),
+    (prompt.task_topics(yt_task, animations=False), {"youtube"}, "task, animations off"),
+    (prompt.page_topics(yt_view, animations=True), set(), "page, animations on"),
+    (prompt.page_topics(yt_view, animations=False), {"youtube"}, "page, animations off"),
+    (prompt.task_topics("cheapest iphone on amazon", animations=True), {"shopping"}, "shopping, animations on"),
+    (prompt.task_topics("cheapest iphone on amazon", animations=False), {"shopping"}, "shopping, animations off"),
+    (prompt.task_topics("open my inbox", animations=False), set(), "unrelated task, animations off"),
+):
+    if got != want:
+        problems.append(f"{what}: topics {sorted(got)}, expected {sorted(want)}")
+if prompt.YOUTUBE in prompt.system_prompt({"basic"}, set()):
+    problems.append("the YouTube rule is sent without its topic")
+
+if prompt.system_prompt(None) !=prompt.system_prompt({"basic", *OPTIONAL}, set(prompt.TOPICS)):
     problems.append("system_prompt(None) differs from system_prompt(every group, every topic)")
 plain, everything = len(prompt.system_prompt({"basic"}, set())), len(prompt.system_prompt())
 if plain >= everything:

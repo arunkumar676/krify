@@ -102,8 +102,11 @@ takes `Agent.tool_groups` (`None` = every block) and `Agent.refresh_system()` re
 `tool_groups` changes (in `run()`, when `page_groups()` adds one, and in `more_tools`) – the tool list changes at
 the same moment, so no extra prompt-cache miss. A rule must never name a tool that isn't sent: put a sentence that
 names a tool in that tool's group block. `checks/prompt_check.py` enforces this for all 256 group combinations (×2 for topics).
-Besides tool groups there are **topic blocks** (`TOPICS` in `prompt.py`; today only `shopping`: the exact-product,
-versions-and-prices and listed-price rules inside the Facts section). `system_prompt(groups, topics)` sends one
+Besides tool groups there are **topic blocks** (`TOPICS` in `prompt.py`; `shopping`: the exact-product,
+versions-and-prices and listed-price rules inside the Facts section; `youtube`: direct YouTube addresses – search, `watch?v=`,
+`&t=`, `@channel` – so Krify skips the search box). `URL_TOPICS` (`youtube`) are shortcuts for when nobody watches: the side
+panel sends its **Show animations** switch with each task (`animations`, `Agent.animations`, default on), and
+`task_topics` / `page_topics` leave those topics out while it is on (the user sees Krify click step by step as before). `system_prompt(groups, topics)` sends one
 when the task's words (`task_topics`) or the page (`page_topics`: a currency sign + number) call for it; `Agent.topics`
 is chosen per task and only grows within one, and `loop.py` calls `refresh_system()` when it grows. With no gate
 answer (off, cooling down, failed) the task's words and the page still pick the groups and topics – not "all of them". A new topic needs entries in `TOPIC_WORDS` and `PAGE_WORDS` (checked by `prompt_check.py`).
