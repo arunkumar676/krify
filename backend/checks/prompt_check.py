@@ -62,7 +62,7 @@ for got, want, what in (
     (prompt.page_topics(yt_view, animations=True), set(), "page, animations on"),
     (prompt.page_topics(yt_view, animations=False), {"youtube"}, "page, animations off"),
     (prompt.task_topics("cheapest iphone on amazon", animations=True), {"shopping"}, "shopping, animations on"),
-    (prompt.task_topics("cheapest iphone on amazon", animations=False), {"shopping"}, "shopping, animations off"),
+    (prompt.task_topics("cheapest iphone on amazon", animations=False), {"shopping", "amazon"}, "shopping, animations off"),
     (prompt.task_topics("open my inbox", animations=False), set(), "unrelated task, animations off"),
     (prompt.task_topics("search google for iphone 16e", animations=False), {"google"}, "google task, animations off"),
     (prompt.task_topics("search google for iphone 16e", animations=True), set(), "google task, animations on"),
@@ -72,6 +72,11 @@ for got, want, what in (
     (prompt.page_topics("PAGE search results\n//www.google.com/search?q=x", animations=False), {"google"}, "google search page"),
     (prompt.page_topics("PAGE grid\nhttps://docs.google.com/spreadsheets/d/1/edit", animations=False), set(), "a Google Sheet"),
     (prompt.page_topics("PAGE video\nhttps://www.youtube.com/watch?v=x", animations=False), {"youtube"}, "youtube page address"),
+    (prompt.task_topics("find the cheapest iphone 16e on amazon.in", animations=False), {"amazon", "shopping"}, "amazon task, animations off"),
+    (prompt.task_topics("find the cheapest iphone 16e on amazon.in", animations=True), {"shopping"}, "amazon task, animations on"),
+    (prompt.task_topics("open amazon pay and check my balance", animations=False) - {"shopping"}, set(), "Amazon Pay is not the shop"),
+    (prompt.page_topics("PAGE search results\nhttps://www.amazon.in/s?k=x", animations=False), {"amazon"}, "amazon.in page address"),
+    (prompt.page_topics("PAGE home\nhttps://www.amazon.com/", animations=False), set(), "amazon.com is not covered"),
 ):
     if got != want:
         problems.append(f"{what}: topics {sorted(got)}, expected {sorted(want)}")

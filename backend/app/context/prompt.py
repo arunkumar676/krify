@@ -91,6 +91,10 @@ YOUTUBE = """- YouTube: skip the search box, open_url the address: search youtub
 # news, past day, one site).
 GOOGLE = """- Google: skip the search box, open_url google.com/search?q=word+word (+ between words). Add &udm=2 for images, &udm=7 videos, &udm=28 shopping, &tbm=nws news, &udm=14 plain web results (no AI Overview), &tbs=qdr:d past day, &tbs=qdr:w past week; among the words: site:example.com = one site only, filetype:pdf = PDF files only. A URL only opens a page: click a result to open it."""
 
+# Topic "amazon": Amazon.in search (the four options below were opened in a real browser; descending price sort,
+# other departments and the low-price/high-price form were not).
+AMAZON = """- Amazon.in: skip the search box, open_url amazon.in/s?k=word+word (+ between words). Add &s=price-asc-rank cheapest first, &s=review-rank best reviewed first, &i=electronics one department, &rh=p_36:MIN-MAX a price range in PAISE (₹50,000–70,000 = &rh=p_36:5000000-7000000). A URL only opens a page: Add to cart and Buy stay real clicks (Allow/Block still asks)."""
+
 FACTS_TAIL = """- Only your newest read of each site is kept: note facts right away.
 - Counting: use the page's own total ("Showing 1–10 of 42", "Contacts (42)"), never only the rows you see. Many pages: count one page and the pages, and show the sum ("12 × 20 + 17 = 257"). Check a number the user gives against the page."""
 
@@ -128,14 +132,16 @@ ALWAYS = [CORE, NAVIGATION, DROPDOWNS, LISTS, ANSWERS]
 # Rule blocks that depend on what the task is about, not on a tool group: sent when the task's words or the
 # page call for them (task_topics / page_topics), then kept for the whole chat (like tool groups, so the
 # prompt only grows). topics=None = every block.
-TOPICS = {"shopping": SHOPPING, "youtube": YOUTUBE, "google": GOOGLE}
+TOPICS = {"shopping": SHOPPING, "youtube": YOUTUBE, "google": GOOGLE, "amazon": AMAZON}
 # Topics about shortcuts for when nobody watches: only chosen while the side panel's Show animations is off.
-URL_TOPICS = {"youtube", "google"}
+URL_TOPICS = {"youtube", "google", "amazon"}
 TOPIC_WORDS = {
     "youtube": re.compile(r"\b(youtube|youtu\.be)\b", re.I),
     # "google" the search – not Google Sheets / Docs / Drive / Maps… (they have no such address rule)
     "google": re.compile(r"\bgoogle\b(?!\s+(sheets?|docs?|drive|maps?|calendar|meet|forms?|slides?|translate|photos|play|"
                          r"chrome|account|workspace|cloud|analytics|ads|colab|keep|classroom))", re.I),
+    # Amazon the shop – not Amazon Pay / Prime Video / AWS / …
+    "amazon": re.compile(r"\bamazon(\.in)?\b(?!\s+(pay|prime|web|aws|music|photos|alexa|kindle))", re.I),
     "shopping": re.compile(
         r"\b(prices?|costs?|cheap\w*|expensive|buy\w*|purchas\w*|orders?|products?|compare|comparison|deals?|"
         r"discounts?|offers?|amazon|flipkart|ebay|walmart|myntra|shop\w*|cart|rs\.?|inr|usd|rupees?|dollars?)\b|[₹$€£]",
@@ -147,6 +153,7 @@ PAGE_WORDS = {
     # The page view has no address line, so the loop adds the tab's address to what these are tried on.
     "youtube": re.compile(r"//(www\.|m\.)?youtube\.com", re.I),
     "google": re.compile(r"//(www\.)?google\.[a-z.]+/search", re.I),
+    "amazon": re.compile(r"//(www\.)?amazon\.in/", re.I),
 }
 
 
