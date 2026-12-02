@@ -208,7 +208,11 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   to `pagehook.js` (same idea as `krify:options`); the player buttons (captions, theater, autoplay, next) are clicked in
   `content.js`. Fullscreen is the exception: Chrome refuses it unless a real key press asked for it, so `operations.js` presses
   "f" through `chrome.debugger` (`realKey`). Every action reads the state back and returns it (`Quality: asked for 720p, now 720p`);
-  a failure is an error text the model must report, never a silent success. A YouTube tab opened before the extension was
+  a failure is an error text the model must report, never a silent success. `skipad` (YouTube ads) is run by `operations.js`:
+  it reads the ad's state (`adInfo`: the player's `ad-showing` class, the Skip button), waits for the button (it shows after
+  ~5 s), clicks it with a script and, if the ad is still playing, with a real click (`realClick`), then reports whether the ad
+  is gone – the generic click tool must not be used for it: its "your click worked" text (`verification/changes.py`) reads the
+  player controls that appear on mouse-over as proof, so "Skip" was reported as done while the ad kept playing. A YouTube tab opened before the extension was
   reloaded has no `krify:player` listener: the reply says to reload the page.
 - **Whole forms in one call (`fill_form`, forms group)**: the AI sends every field by its [Form] name plus the
   submit button's text; `ToolsMixin.fill_form` (`tools/actions.py`, pure helpers in `tools/form_fill.py`) finds each

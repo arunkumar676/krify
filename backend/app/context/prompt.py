@@ -59,7 +59,7 @@ RECORDS = """- "(+N more items in this list … get_records)" = a list cut short
 LOGIN = """- 🔑 = the user saved a login for this site: when the page asks to sign in (a sign-in form, or "🔒 LOGIN WALL" – click its sign-in link first), call saved_login. You never see the username or password; a two-step sign-in needs saved_login again at the next step. If the page still asks for it after two tries, ask_user with login=true."""
 
 # media: the video tool
-MEDIA = """- A video on the page (play, pause, speed, seek, mute, volume, loop; on YouTube also quality, captions, theater, miniplayer, fullscreen, autoplay, next/previous): use video – not the player's Settings menu or buttons. Then check its reply (e.g. "playing at 2x"); if it says it failed or didn't change, tell the user, don't claim success."""
+MEDIA = """- A video on the page (play, pause, speed, seek, mute, volume, loop; on YouTube also quality, captions, theater, miniplayer, fullscreen, autoplay, next/previous, skipad): use video – not the player's Settings menu or buttons; an ad's "Skip" button too: video skipad, never click it. Then check its reply (e.g. "playing at 2x"); if it says it failed or didn't change, tell the user, don't claim success."""
 
 # reading: read_article (an article page: Mozilla Readability in the extension, numbered paragraphs)
 READING = """- PAGE article (news, blog, docs, guide): use read_article, not scroll + read_text. Summary: read_article whole=true, and if it stops early, again from the next unread paragraph – summarise only once "Read so far" says the whole article. A fact: read_article (outline with paragraph numbers [pN]), then from/to for that section."""

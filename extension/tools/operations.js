@@ -469,6 +469,31 @@ export const operations = {
   },
   async video({ action, value } = {}) {
     const show = () => callInPage("videoControl", [action, value ?? ""], null, 0);
+    if (String(action).toLowerCase() === "skipad") {
+      // Skip a YouTube ad and CHECK it is gone. A click made by a script is often ignored by YouTube's Skip button
+      // (it wants a real mouse), so when the ad is still there a real click (chrome.debugger) is made.
+      const info = () => callInPage("adInfo", [], null, 0);
+      let ad = await info();
+      if (!ad.ad) return "No ad is playing.";
+      for (let i = 0; i < 10 && ad.ad && !ad.canSkip; i++) { // the Skip button shows after about 5 s
+        await sleep(700);
+        ad = await info();
+      }
+      if (!ad.ad) return "The ad ended by itself – the video is playing.";
+      if (!ad.canSkip) return `This ad has no Skip button${ad.left != null ? ` – it ends in about ${ad.left}s` : ""}. Wait for it to end.`;
+      await callInPage("adClick", [], null, 0);
+      await sleep(1000);
+      ad = await info();
+      if (!ad.ad) return "Ad skipped – the video is playing.";
+      if (ad.canSkip) {
+        await realClick((await webTab()).id, ad.x, ad.y);
+        await sleep(1000);
+        ad = await info();
+        if (!ad.ad) return "Ad skipped (needed a real click) – the video is playing.";
+      }
+      return `NOT skipped: an ad is still playing${ad.left != null ? ` (about ${ad.left}s left)` : ""}` +
+        `${ad.canSkip ? "; its Skip button didn't work" : " – another ad may have started; use skipad again"}. Tell the user, don't say it was skipped.`;
+    }
     if (String(action).toLowerCase() !== "fullscreen") return show();
     // Fullscreen: Chrome only grants it for a real keypress (a click made by a script is refused), so press "f"
     // (YouTube's key for it; Chrome's yellow "debugging" bar shows while Krify is attached) when the state differs.

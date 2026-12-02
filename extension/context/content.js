@@ -2738,6 +2738,13 @@ if (!window.__krify) {
           return location.href === before ? `Clicked ${next ? "next" : "previous"}, but the page didn't change yet.` :
             `Went to the ${next ? "next" : "previous"} video: ${document.title}`;
         }
+        case "skipad": {
+          needYouTube("Skipping ads");
+          // operations.js does the skipping (it may need a real click); this only reports the ad's state.
+          const a = window.__krify.adInfo();
+          return a.ad ? `Ad: playing${a.left != null ? `, about ${a.left}s left` : ""}, Skip button ${a.canSkip ? "showing" : "not showing yet"}`
+                      : "Ad: none playing";
+        }
         case "fullscreen":
           // Chrome only allows fullscreen from a real keypress, so operations.js presses "f" for real.
           if (document.activeElement?.matches?.("input, textarea, select, [contenteditable]")) document.activeElement.blur();
@@ -2750,6 +2757,32 @@ if (!window.__krify) {
       const state = video.paused ? "paused" : "playing";
       return `Video: ${state} at ${video.playbackRate}x, ${clock(video.currentTime)} / ${clock(video.duration)}, ` +
         `sound ${video.muted || video.volume === 0 ? "off" : "on"}`;
+    },
+
+    // YouTube ads: the player carries the class "ad-showing" while one plays. The Skip button only shows after
+    // ~5 s (and not at all on some ads). → { ad, canSkip, left (seconds), x, y (button centre, for a real click) }.
+    skipButton() {
+      const SKIP = ".ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button, .ytp-ad-skip-button-container button";
+      return [...document.querySelectorAll(SKIP)].find((b) => {
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(b).visibility !== "hidden";
+      }) || null;
+    },
+
+    adInfo() {
+      const player = document.getElementById("movie_player");
+      const ad = !!player?.classList.contains("ad-showing");
+      const button = ad ? window.__krify.skipButton() : null;
+      const video = player?.querySelector("video");
+      const left = ad && video && Number.isFinite(video.duration) ? Math.max(0, Math.round(video.duration - video.currentTime)) : null;
+      const r = button?.getBoundingClientRect();
+      return { ad, canSkip: !!button, left, x: r ? Math.round(r.left + r.width / 2) : 0, y: r ? Math.round(r.top + r.height / 2) : 0 };
+    },
+
+    adClick() {
+      const button = window.__krify.skipButton();
+      if (button) button.click();
+      return !!button;
     },
 
     async findText(query) {
