@@ -224,7 +224,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
             if MAX_STEPS - step == WRAP_UP_AT:
                 await self.ui("step", "⏰ Few steps left – asking Krify to wrap up")
                 self.messages.append({"role": "user", "content": WRAP_UP})
-            if more_topics := page_topics(self.state.view_text, self.animations) - self.topics:  # prices: shop rules
+            # prices: shop rules; a YouTube / Google search address: its shortcut rules (the view has no address line)
+            if more_topics := page_topics(f"{self.state.view_text}\n{self.state.current_url or ''}", self.animations) - self.topics:
                 self.topics |= more_topics
                 self.refresh_system()
             added = self.page_groups() - self.tool_groups

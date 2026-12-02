@@ -64,6 +64,14 @@ for got, want, what in (
     (prompt.task_topics("cheapest iphone on amazon", animations=True), {"shopping"}, "shopping, animations on"),
     (prompt.task_topics("cheapest iphone on amazon", animations=False), {"shopping"}, "shopping, animations off"),
     (prompt.task_topics("open my inbox", animations=False), set(), "unrelated task, animations off"),
+    (prompt.task_topics("search google for iphone 16e", animations=False), {"google"}, "google task, animations off"),
+    (prompt.task_topics("search google for iphone 16e", animations=True), set(), "google task, animations on"),
+    (prompt.task_topics("google the best phone under 20000", animations=False), {"google"}, "'google the …', animations off"),
+    (prompt.task_topics("open google sheets and add a row", animations=False), set(), "Google Sheets is not a search"),
+    (prompt.task_topics("fill the Google Docs table", animations=False), set(), "Google Docs is not a search"),
+    (prompt.page_topics("PAGE search results\n//www.google.com/search?q=x", animations=False), {"google"}, "google search page"),
+    (prompt.page_topics("PAGE grid\nhttps://docs.google.com/spreadsheets/d/1/edit", animations=False), set(), "a Google Sheet"),
+    (prompt.page_topics("PAGE video\nhttps://www.youtube.com/watch?v=x", animations=False), {"youtube"}, "youtube page address"),
 ):
     if got != want:
         problems.append(f"{what}: topics {sorted(got)}, expected {sorted(want)}")

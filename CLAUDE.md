@@ -104,7 +104,10 @@ the same moment, so no extra prompt-cache miss. A rule must never name a tool th
 names a tool in that tool's group block. `checks/prompt_check.py` enforces this for all 256 group combinations (×2 for topics).
 Besides tool groups there are **topic blocks** (`TOPICS` in `prompt.py`; `shopping`: the exact-product,
 versions-and-prices and listed-price rules inside the Facts section; `youtube`: direct YouTube addresses – search, `watch?v=`,
-`&t=`, `@channel` – so Krify skips the search box). `URL_TOPICS` (`youtube`) are shortcuts for when nobody watches: the side
+`&t=`, `@channel`, the verified "today" filter – so Krify skips the search box; `google`: `google.com/search?q=` with `&udm=2` images / `7` videos /
+`28` shopping / `14` plain web (no AI Overview), `&tbm=nws` news, `&tbs=qdr:d` / `qdr:w` past day / week, `site:`, `filetype:pdf` – only when the task says "google" but not Google Sheets/Docs/Drive/…). The page view
+has no address line, so `loop.py` appends the tab's `current_url` to the text `page_topics` is tried on. Only link patterns that were
+opened in a real browser go into these rules (a guessed YouTube `sp=` code did nothing). `URL_TOPICS` (`youtube`, `google`) are shortcuts for when nobody watches: the side
 panel sends its **Show animations** switch with each task (`animations`, `Agent.animations`, default on), and
 `task_topics` / `page_topics` leave those topics out while it is on (the user sees Krify click step by step as before). `system_prompt(groups, topics)` sends one
 when the task's words (`task_topics`) or the page (`page_topics`: a currency sign + number) call for it; `Agent.topics`

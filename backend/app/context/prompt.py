@@ -87,6 +87,10 @@ SHOPPING = """- Only the exact product asked for (iPhone 16 is not iPhone 16e): 
 # Topic "youtube": direct addresses, sent only while Show animations is off (nobody watches the steps; URL_TOPICS).
 YOUTUBE = """- YouTube: skip the search box, open_url the address: search youtube.com/results?search_query=word+word (+ between words); a clip youtube.com/watch?v=ID (add &t=90s to start at 90 s); channel youtube.com/@name or youtube.com/@name/videos; only today's uploads: add &sp=EgIIAg%253D%253D to the search address, exactly as written. To open one search result, open_url its watch?v= link. A URL only opens a page: like, subscribe, comment, save still need clicks."""
 
+# Topic "google": the same for Google search (all five patterns were opened in a real browser: results, images,
+# news, past day, one site).
+GOOGLE = """- Google: skip the search box, open_url google.com/search?q=word+word (+ between words). Add &udm=2 for images, &udm=7 videos, &udm=28 shopping, &tbm=nws news, &udm=14 plain web results (no AI Overview), &tbs=qdr:d past day, &tbs=qdr:w past week; among the words: site:example.com = one site only, filetype:pdf = PDF files only. A URL only opens a page: click a result to open it."""
+
 FACTS_TAIL = """- Only your newest read of each site is kept: note facts right away.
 - Counting: use the page's own total ("Showing 1–10 of 42", "Contacts (42)"), never only the rows you see. Many pages: count one page and the pages, and show the sum ("12 × 20 + 17 = 257"). Check a number the user gives against the page."""
 
@@ -124,11 +128,14 @@ ALWAYS = [CORE, NAVIGATION, DROPDOWNS, LISTS, ANSWERS]
 # Rule blocks that depend on what the task is about, not on a tool group: sent when the task's words or the
 # page call for them (task_topics / page_topics), then kept for the whole chat (like tool groups, so the
 # prompt only grows). topics=None = every block.
-TOPICS = {"shopping": SHOPPING, "youtube": YOUTUBE}
+TOPICS = {"shopping": SHOPPING, "youtube": YOUTUBE, "google": GOOGLE}
 # Topics about shortcuts for when nobody watches: only chosen while the side panel's Show animations is off.
-URL_TOPICS = {"youtube"}
+URL_TOPICS = {"youtube", "google"}
 TOPIC_WORDS = {
     "youtube": re.compile(r"\b(youtube|youtu\.be)\b", re.I),
+    # "google" the search – not Google Sheets / Docs / Drive / Maps… (they have no such address rule)
+    "google": re.compile(r"\bgoogle\b(?!\s+(sheets?|docs?|drive|maps?|calendar|meet|forms?|slides?|translate|photos|play|"
+                         r"chrome|account|workspace|cloud|analytics|ads|colab|keep|classroom))", re.I),
     "shopping": re.compile(
         r"\b(prices?|costs?|cheap\w*|expensive|buy\w*|purchas\w*|orders?|products?|compare|comparison|deals?|"
         r"discounts?|offers?|amazon|flipkart|ebay|walmart|myntra|shop\w*|cart|rs\.?|inr|usd|rupees?|dollars?)\b|[₹$€£]",
@@ -137,7 +144,9 @@ TOPIC_WORDS = {
 # What a page shows when it's a shop: a price (currency sign + number).
 PAGE_WORDS = {
     "shopping": re.compile(r"[₹$€£]\s?\d"),
-    "youtube": re.compile(r"youtube\.com", re.I),
+    # The page view has no address line, so the loop adds the tab's address to what these are tried on.
+    "youtube": re.compile(r"//(www\.|m\.)?youtube\.com", re.I),
+    "google": re.compile(r"//(www\.)?google\.[a-z.]+/search", re.I),
 }
 
 
