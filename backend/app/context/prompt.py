@@ -85,7 +85,7 @@ SHOPPING = """- Only the exact product asked for (iPhone 16 is not iPhone 16e): 
 - Report the listed price; bank/exchange offers separately ("₹66,405 with bank offer")."""
 
 # Topic "youtube": direct addresses, sent only while Show animations is off (nobody watches the steps; URL_TOPICS).
-YOUTUBE = """- YouTube: skip the search box, open_url the address: search youtube.com/results?search_query=word+word (+ between words); a clip youtube.com/watch?v=ID (add &t=90s to start at 90 s); channel youtube.com/@name or youtube.com/@name/videos. To open one search result, open_url its watch?v= link. A URL only opens a page: like, subscribe, comment, save still need clicks."""
+YOUTUBE = """- YouTube: skip the search box, open_url the address: search youtube.com/results?search_query=word+word (+ between words); a clip youtube.com/watch?v=ID (add &t=90s to start at 90 s); channel youtube.com/@name or youtube.com/@name/videos; only today's uploads: add &sp=EgIIAg%253D%253D to the search address, exactly as written. To open one search result, open_url its watch?v= link. A URL only opens a page: like, subscribe, comment, save still need clicks."""
 
 FACTS_TAIL = """- Only your newest read of each site is kept: note facts right away.
 - Counting: use the page's own total ("Showing 1–10 of 42", "Contacts (42)"), never only the rows you see. Many pages: count one page and the pages, and show the sum ("12 × 20 + 17 = 257"). Check a number the user gives against the page."""
