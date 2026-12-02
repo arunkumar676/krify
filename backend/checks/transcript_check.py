@@ -78,6 +78,21 @@ else:
     assert s.transcript_read == (20, 20, 0), s.transcript_read
     print("ok: content.js's transcript reader (fake page: button, 20 parts, chapters, cache) writes lines the server understands")
 
+# ---- YouTube's own Ask (video action "ask"): the real content.js code on a fake panel (needs Node), and the tool text ----
+if node:
+    run = subprocess.run([node, str(Path(__file__).parent / "js" / "ask_test.js")], capture_output=True, text=True,
+                         encoding="utf-8", timeout=60)
+    assert run.returncode == 0, run.stderr[-2000:]
+    reply = json.loads(run.stdout.strip().splitlines()[-1])["reply"]
+    assert reply.startswith("YouTube's AI answered") and "Lens Correction" in reply and "AI can make mistakes" not in reply, reply
+    print("ok: content.js's Ask code (fake panel: open, type, send, wait for the streamed answer, drop footer and suggestions)")
+video_tool = next(t for t in tools_for({"basic", "media"}) if t["function"]["name"] == "video")
+assert "ask" in video_tool["function"]["parameters"]["properties"]["action"]["enum"]
+assert "media" in task_groups("ask this video what the settings are") and "video ask" in prompt.system_prompt({"basic", "media"})
+assert "video ask" not in prompt.system_prompt({"basic"})
+assert describe("video", {"action": "ask", "value": "what settings?"}) == "🎬 Video: ask what settings?"
+print("ok: the video tool has the ask action, its rule is sent with the media group only, and it is described in the side panel")
+
 # ---- a summary read in two goes: the first read must still be in full for the last request (real Agent.run, replay) ----
 import os  # noqa: E402
 import sys  # noqa: E402

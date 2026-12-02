@@ -232,6 +232,15 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   `checks/replay.py` scenario `transcript_kept` + `transcript_check.py` pin it). A video without a transcript gives an error text the model must report. YouTube's real HTML can't be
   seen from here: `checks/js/transcript_test.js` runs the real `content.js` code on a fake page (needs Node, run by
   `checks/transcript_check.py`), the selectors themselves need a real watch page.
+- **`video` action `ask` (YouTube's own "Ask" panel)** – `askVideo` in `content.js`: finds the "Ask questions" button by its words
+  (opening the description's "…more" first if needed), waits for the "Ask about this video" panel (found by that heading), types the
+  question into its box (native value setter + `input` event for a textarea, `execCommand("insertText")` for a contenteditable),
+  sends it with the send arrow (else Enter), then polls the panel's text until the answer stops changing (≤30 s: the server waits 60 s
+  for a browser action). The answer is what follows the last place the question is shown, cut at "AI can make mistakes" (the suggested
+  questions follow it). It is returned as "YouTube's AI answered (Krify can't check it): …"; the rule tells the model to say so and to
+  use `read_transcript` for anything that matters (a number, a quote) or when Ask isn't offered. The panel is left open (the user
+  sees the answer). Only one screenshot of the panel was seen: `checks/js/ask_test.js` runs the real code on a fake panel
+  (`checks/transcript_check.py`), the selectors themselves need a real watch page.
 - **Whole forms in one call (`fill_form`, forms group)**: the AI sends every field by its [Form] name plus the
   submit button's text; `ToolsMixin.fill_form` (`tools/actions.py`, pure helpers in `tools/form_fill.py`) finds each
   field by name on a fresh page view (numbers may shift), fills it through `do_action` (all guards and Allow/Block

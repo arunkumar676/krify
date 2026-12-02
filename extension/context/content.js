@@ -1675,6 +1675,124 @@ if (!window.__krify) {
     return `[Transcript read so far: ${t.read.size} of ${total} parts (${share}%) – next unread: t${next}. For a summary, read the rest first.]`;
   }
 
+  // ---------- YouTube's own "Ask" panel (video action "ask") ----------
+  // "Ask questions" under the video opens a right-hand panel, "Ask about this video": a question box, YouTube's AI's answer
+  // above it ("AI can make mistakes…", suggested questions below). Everything is found by its words, as with the
+  // transcript. The answer is YouTube's AI's, not Krify's: the reply says so.
+  const ASK_BUTTON = /^ask( questions?)?$/i;
+  const ASK_WAIT_STEPS = 60; // x 500 ms = up to 30 s for the answer (the server waits 60 s for a browser action)
+
+  function askPanel() {
+    const heading = [...document.querySelectorAll("h1, h2, h3, yt-formatted-string, span, div")].find(
+      (el) => !el.children.length && /^ask about this video$/i.test(squash(el.textContent)) && el.getClientRects().length);
+    for (let node = heading, i = 0; node?.parentElement && i < 12; i++) { // up to the first ancestor holding the question box
+      node = node.parentElement;
+      if (node.querySelector("textarea, [contenteditable], input[type=text]")) return node;
+    }
+    return null;
+  }
+
+  async function openAsk() {
+    let panel = askPanel();
+    if (panel) return panel;
+    const find = () => [...document.querySelectorAll("button, tp-yt-paper-button")].find(
+      (b) => ASK_BUTTON.test(squash(b.textContent)) || ASK_BUTTON.test(b.getAttribute("aria-label") || ""));
+    let button = find();
+    if (!button) { // the description is folded: its "…more" shows the Ask section
+      document.querySelector("#description-inline-expander #expand, tp-yt-paper-button#expand")?.click();
+      await sleep(600);
+      button = find();
+    }
+    if (!button) throw new Error("There is no “Ask” button on this page – YouTube's Ask isn't offered for this video (or this account or country). Use read_transcript instead.");
+    button.click();
+    for (let i = 0; i < 20 && !(panel = askPanel()); i++) await sleep(250);
+    if (!panel) throw new Error("The “Ask about this video” panel didn't open – try again, or use read_transcript.");
+    return panel;
+  }
+
+  function askBox(panel) {
+    const boxes = [...panel.querySelectorAll("textarea, [contenteditable], input[type=text], input:not([type])")]
+      .filter((b) => b.getAttribute("contenteditable") !== "false" && b.getClientRects().length);
+    const named = (b) => /ask a question/i.test(["placeholder", "aria-label", "data-placeholder"].map((a) => b.getAttribute(a) || "").join(" "));
+    return boxes.find(named) || boxes[boxes.length - 1] || null;
+  }
+
+  function askType(box, text) {
+    box.focus();
+    if (box.tagName === "TEXTAREA" || box.tagName === "INPUT") { // React/Polymer boxes only notice the native setter + an input event
+      const proto = box.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value").set.call(box, text);
+      box.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    } else {
+      document.execCommand?.("selectAll", false);
+      if (!document.execCommand?.("insertText", false, text)) {
+        box.textContent = text;
+        box.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: text }));
+      }
+    }
+  }
+
+  // The send arrow (by its label, else the button next to the box), else Enter in the box. → how it was sent.
+  function askSend(panel, box) {
+    const label = (b) => `${b.getAttribute("aria-label") || ""} ${b.getAttribute("title") || ""}`;
+    const usable = (b) => b.getClientRects().length && !b.disabled;
+    let button = [...panel.querySelectorAll("button")].find((b) => usable(b) && /send|submit/i.test(label(b)));
+    for (let node = box, i = 0; !button && node.parentElement && i < 4; i++) {
+      node = node.parentElement;
+      button = [...node.querySelectorAll("button")].find((b) => usable(b) && !/close|thumb|like|copy|share|report|gemini/i.test(label(b)));
+    }
+    if (button) {
+      button.click();
+      return "button";
+    }
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      box.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, composed: true }));
+    }
+    return "enter";
+  }
+
+  // The new answer out of the panel's text: what comes after the last place the question is shown (else the lines that
+  // are new), up to the "AI can make mistakes" line (suggested questions follow it).
+  function askExtract(after, before, question) {
+    const q = squash(question);
+    const lines = after.split("\n").map(squash).filter(Boolean);
+    let at = -1;
+    lines.forEach((line, i) => { if (line.includes(q)) at = i; });
+    let body;
+    if (at >= 0) {
+      body = lines.slice(at + 1);
+    } else {
+      const old = new Set(before.split("\n").map(squash));
+      body = lines.filter((line) => !old.has(line));
+    }
+    const end = body.findIndex((line) => /^AI can make mistakes/i.test(line));
+    return (end >= 0 ? body.slice(0, end) : body).join("\n").trim();
+  }
+
+  async function askVideo(question) {
+    const q = squash(question);
+    if (!q) throw new Error("ask needs the question as the value, e.g. value=\"what camera settings does he disable?\"");
+    const panel = await openAsk();
+    const box = askBox(panel);
+    if (!box) throw new Error("The Ask panel has no question box Krify can find – use read_transcript instead.");
+    const before = panel.innerText || "";
+    askType(box, q);
+    await sleep(250);
+    askSend(panel, box);
+    let answer = "";
+    let stable = 0;
+    for (let i = 0; i < ASK_WAIT_STEPS; i++) { // the answer is written out bit by bit: done when it stops changing
+      await sleep(500);
+      const now = askExtract((askPanel() || panel).innerText || "", before, q);
+      if (now.length < 15) continue; // nothing yet (or only the question again)
+      stable = now === answer ? stable + 1 : 0;
+      answer = now;
+      if (stable >= 3) break;
+    }
+    if (!answer) throw new Error("No answer appeared from YouTube's Ask yet (it may be busy) – try again, or use read_transcript.");
+    return `YouTube's AI answered (Krify can't check it):\n${answer.length > 4000 ? `${answer.slice(0, 4000)} […]` : answer}`;
+  }
+
   function articleHead(a) {
     const bits = [a.byline && `by ${a.byline}`, a.site, a.published, `about ${a.words} words`, `${a.blocks.length} paragraphs`];
     return `[Article] "${a.title || document.title}" – ${bits.filter(Boolean).join(" · ")}`;
@@ -2846,6 +2964,9 @@ if (!window.__krify) {
           return location.href === before ? `Clicked ${next ? "next" : "previous"}, but the page didn't change yet.` :
             `Went to the ${next ? "next" : "previous"} video: ${document.title}`;
         }
+        case "ask":
+          needYouTube("Ask");
+          return await askVideo(value);
         case "skipad": {
           needYouTube("Skipping ads");
           // operations.js does the skipping (it may need a real click); this only reports the ad's state.

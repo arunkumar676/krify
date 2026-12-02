@@ -91,10 +91,11 @@ TOOLS = [
           "play, pause, speed (value e.g. 1.25), seek (value e.g. 3:05, 90, +10, -10), mute, unmute, "
           "volume (0-100, +10, -10), loop (on/off), status. YouTube only: quality (720p, 1080p, 4k, auto, list), "
           "captions (on, off, a language like en, list), theater (on/off), miniplayer, fullscreen (on/off), "
-          "autoplay (on/off), next, previous, skipad (skips the ad playing, waits for its Skip button, checks it is gone).",
+          "autoplay (on/off), next, previous, skipad (skips the ad playing, waits for its Skip button, checks it is gone), "
+          "ask (value = a question about this video: YouTube's own AI answers it).",
           {"action": {"type": "string", "enum": ["play", "pause", "speed", "seek", "mute", "unmute", "volume", "loop",
                                                  "status", "quality", "captions", "theater", "miniplayer", "fullscreen",
-                                                 "autoplay", "next", "previous", "skipad"]},
+                                                 "autoplay", "next", "previous", "skipad", "ask"]},
            "value": TEXT}, ["action"]),
     _tool("read_article", "Read an article page (PAGE article: news, blog, docs) by numbered paragraphs, without "
           "menus, ads or comments. No from/to: its outline – headings with their paragraph numbers (a short article "
@@ -161,7 +162,7 @@ TASK_WORDS = {
     "sheets": re.compile(r"\b(google sheets?|spreadsheet|google docs?|sheet)\b", re.I),
     "mouse": re.compile(r"\b(drag|drop|slider|hover|right[- ]click|double[- ]click)\b", re.I),
     "media": re.compile(r"\b(video|playback|speed|pause|play(ing)?|mute|unmute|seek|rewind|forward|lecture|volume|"
-                        r"captions?|subtitles?|full[- ]?screen|theat(er|re) mode|autoplay|mini[- ]?player|\d{3,4}p|skip (the )?(ads?|adverts?)|transcript|(summari[sz]e|summary of|key points of|explain) (this|the) (video|youtube))\b", re.I),
+                        r"captions?|subtitles?|full[- ]?screen|theat(er|re) mode|autoplay|mini[- ]?player|\d{3,4}p|skip (the )?(ads?|adverts?)|transcript|(summari[sz]e|summary of|key points of|explain) (this|the) (video|youtube)|ask (this|the) video|ask youtube)\b", re.I),
     "reading": re.compile(r"\b(articles?|blog|summari[sz]e|summary|tl;?dr|key points|main points|"
                           r"what does (it|the (article|post|page|blog)) say)\b", re.I),
 }
