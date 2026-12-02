@@ -53,7 +53,7 @@ For a task, "groups" lists the extra tool groups it will need (basic browsing is
 - mouse: hover menus, drag and drop, sliders, clicking on pictures or maps
 - look: looking at images, charts or the screen itself
 - lists: long lists or tables – count, search or go through many records
-- media: play, pause, change speed, volume, quality, captions or fullscreen of, mute or jump in a video
+- media: play, pause, change speed, volume, quality, captions or fullscreen of, mute or jump in a video; read a video's transcript
 For a task, "level" is your estimate of how much work it is for the browser agent (leave it out for chat and answer).
 Pick the highest level that matches:
 - tough: ANY of – two or more sites or tabs; a cart, checkout, order, payment or booking; a Google Sheet or Doc;

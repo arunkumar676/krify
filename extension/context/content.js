@@ -1567,6 +1567,114 @@ if (!window.__krify) {
     return `[Read so far: ${a.read.size} of ${total} paragraphs (${share}%) – next unread: p${next}. For a summary, read the rest first.]`;
   }
 
+  // ---------- a YouTube video's transcript (read_transcript) ----------
+  // The page's own "Show transcript" panel, read as numbered parts of about 30 seconds – "[t12] 3:57 text" – the way
+  // read_article reads an article: an outline first (with the video's chapters), then the parts asked for, and a
+  // "Transcript read so far" line the server reads (verification/transcript.py: a summary isn't sent while the
+  // transcript is only partly read – keep the wording in step with TRANSCRIPT_SO_FAR there).
+  const TRANSCRIPT_SHORT = 5000; // characters: a transcript this short comes whole on the first call
+  const TRANSCRIPT_MAX = 6000; // characters of parts per read_transcript call (not in Unrestricted mode)
+  const TRANSCRIPT_WHOLE = 12000; // characters for whole=true (a summary): ~3k tokens, so a first read still fits Groq's 8k-token-a-minute limit
+  const PART_SECONDS = 30;
+  const TIME_ONLY = /^\d{1,2}(:\d{2}){1,2}$/;
+  const TRANSCRIPT_PANEL = 'ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-searchable-transcript"]';
+  let transcriptCache = null; // { key: the video's id, t: { title, length, chapters, parts, words, read } }: numbers stay put
+
+  const clockSeconds = (text) => String(text).trim().split(":").reduce((sum, n) => sum * 60 + Number(n), 0);
+  const clockText = (s) => {
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
+    return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+  };
+  const transcriptSegments = () => [...document.querySelectorAll("ytd-transcript-segment-renderer, transcript-segment-view-model")];
+
+  // The "Show transcript" button, found by its words (YouTube's element names change; its words rarely do).
+  function transcriptButton() {
+    const labelled = [...document.querySelectorAll("button, tp-yt-paper-button")];
+    return labelled.find((b) => /^show transcript$/i.test(squash(b.textContent)) || /^show transcript$/i.test(b.getAttribute("aria-label") || "")) || null;
+  }
+
+  // The chapters list under the video: [{ at: "3:57", sec, title }].
+  function videoChapters() {
+    const seen = new Set();
+    const out = [];
+    for (const item of document.querySelectorAll("ytd-macro-markers-list-item-renderer")) {
+      const lines = (item.innerText || "").split("\n").map(squash).filter(Boolean);
+      const at = lines.find((l) => TIME_ONLY.test(l));
+      const title = lines.find((l) => l !== at && !TIME_ONLY.test(l));
+      if (at && title && !seen.has(at)) {
+        seen.add(at);
+        out.push({ at, sec: clockSeconds(at), title });
+      }
+    }
+    return out;
+  }
+
+  async function loadTranscript() {
+    const key = new URLSearchParams(location.search).get("v") || location.pathname;
+    if (transcriptCache?.key === key) return transcriptCache.t;
+    let openedHere = false;
+    if (!transcriptSegments().length) {
+      let button = transcriptButton();
+      if (!button) { // the description is folded: its "…more" shows the Transcript section
+        document.querySelector("#description-inline-expander #expand, tp-yt-paper-button#expand")?.click();
+        await sleep(600);
+        button = transcriptButton();
+      }
+      if (!button) throw new Error("There is no “Show transcript” button on this page – this video may have no transcript.");
+      button.click();
+      openedHere = true;
+      for (let i = 0; i < 20 && !transcriptSegments().length; i++) await sleep(250);
+    }
+    const rows = [];
+    for (const segment of transcriptSegments()) {
+      const lines = (segment.innerText || segment.textContent || "").split("\n").map(squash).filter(Boolean);
+      const i = lines.findIndex((l) => TIME_ONLY.test(l));
+      const text = lines.filter((_, j) => j !== i).join(" ");
+      if (i >= 0 && text) rows.push({ at: lines[i], sec: clockSeconds(lines[i]), text });
+    }
+    if (!rows.length) throw new Error("The transcript panel shows no text (yet) – try again in a moment.");
+    const parts = []; // rows grouped into ~30-second parts
+    for (const row of rows) {
+      const last = parts[parts.length - 1];
+      if (last && row.sec - last.sec < PART_SECONDS) last.text += ` ${row.text}`;
+      else parts.push({ at: row.at, sec: row.sec, text: row.text });
+    }
+    const chapters = videoChapters().map((c) => {
+      const next = parts.findIndex((p) => p.sec > c.sec);
+      return { ...c, part: Math.max(1, next === -1 ? parts.length : next) }; // the part it starts in
+    });
+    const length = document.querySelector("video")?.duration;
+    const t = {
+      title: squash(document.title).replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube$/, ""),
+      length: Number.isFinite(length) ? clockText(length) : clockText(rows[rows.length - 1].sec),
+      chapters, parts, words: rows.reduce((sum, r) => sum + r.text.split(" ").length, 0), read: new Set(),
+    };
+    transcriptCache = { key, t };
+    // The open panel would put every line into the page view the AI gets next: close it (the text is kept above).
+    if (openedHere) document.querySelector(`${TRANSCRIPT_PANEL} #visibility-button button`)?.click();
+    return t;
+  }
+
+  function transcriptHead(t) {
+    return `[Transcript] "${t.title}" – ${t.length} · about ${t.words} words · ${t.parts.length} parts of ~${PART_SECONDS} s`;
+  }
+
+  function transcriptOutline(t) {
+    const chapters = t.chapters.length ? `Chapters: ${t.chapters.map((c) => `${c.at} ${c.title} [t${c.part}]`).join(" · ")}` : "(no chapters)";
+    return [transcriptHead(t), chapters,
+      "(read_transcript from=…/to=… for a section, whole=true for a summary; video seek with a time jumps the video there.)"].join("\n");
+  }
+
+  // The last line of every read: how much of the transcript the AI has had (the server reads it).
+  function transcriptSoFar(t) {
+    const total = t.parts.length;
+    if (t.read.size >= total) return `[Transcript read so far: all ${total} parts – the whole transcript.]`;
+    let next = 1;
+    while (t.read.has(next)) next++;
+    const share = Math.round((t.read.size / total) * 100);
+    return `[Transcript read so far: ${t.read.size} of ${total} parts (${share}%) – next unread: t${next}. For a summary, read the rest first.]`;
+  }
+
   function articleHead(a) {
     const bits = [a.byline && `by ${a.byline}`, a.site, a.published, `about ${a.words} words`, `${a.blocks.length} paragraphs`];
     return `[Article] "${a.title || document.title}" – ${bits.filter(Boolean).join(" · ")}`;
@@ -2917,6 +3025,46 @@ if (!window.__krify) {
       if (stopped) lines.push(`[Stopped before p${stopped} to keep it short – read_article from=${stopped} for more.]`);
       else if (end === total) lines.push("[End of the article.]");
       lines.push(readSoFar(a));
+      return lines.join("\n");
+    },
+
+    // read_transcript: a YouTube video's transcript by numbered parts (see loadTranscript). No from/to: the outline with
+    // the chapters – or the whole transcript when it is short. from/to: those parts, cut at TRANSCRIPT_MAX characters
+    // with where to go on from. whole: from the start (or `from`) to the end, up to TRANSCRIPT_WHOLE characters – for a
+    // summary. Every read ends with transcriptSoFar().
+    async readTranscript(from = null, to = null, whole = false) {
+      if (window !== top) return "(read_transcript reads the main page only)";
+      if (!/(^|\.)youtube\.com$/.test(location.hostname) || !location.pathname.startsWith("/watch")) {
+        throw new Error("read_transcript works on a YouTube video page (youtube.com/watch…). Open the video first.");
+      }
+      const t = await loadTranscript();
+      const total = t.parts.length;
+      const all = t.parts.map((p, i) => `[t${i + 1}] ${p.at} ${p.text}`);
+      if (from == null && to == null && !whole) {
+        const size = all.reduce((sum, line) => sum + line.length + 1, 0);
+        if (size > TRANSCRIPT_SHORT && !this.unrestricted) return `${transcriptOutline(t)}\n${transcriptSoFar(t)}`;
+        for (let n = 1; n <= total; n++) t.read.add(n);
+        return [transcriptHead(t), ...all, transcriptSoFar(t)].join("\n");
+      }
+      const start = Math.min(Math.max(1, Math.round(Number(from)) || 1), total);
+      const end = whole ? total : Math.min(Math.max(start, Math.round(Number(to)) || total), total);
+      const limit = this.unrestricted ? Infinity : whole ? TRANSCRIPT_WHOLE : TRANSCRIPT_MAX;
+      const lines = [transcriptHead(t)];
+      let size = 0;
+      let stopped = 0;
+      for (let n = start; n <= end; n++) {
+        const line = all[n - 1];
+        if (size + line.length > limit && n > start) {
+          stopped = n;
+          break;
+        }
+        lines.push(line);
+        t.read.add(n);
+        size += line.length + 1;
+      }
+      if (stopped) lines.push(`[Stopped before t${stopped} to keep it short – read_transcript from=${stopped} for more.]`);
+      else if (end === total) lines.push("[End of the transcript.]");
+      lines.push(transcriptSoFar(t));
       return lines.join("\n");
     },
 

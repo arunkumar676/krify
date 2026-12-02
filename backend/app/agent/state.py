@@ -48,6 +48,8 @@ class TaskState:
     ui_check_failed: bool = False
     article_read: tuple | None = None  # (paragraphs read, total, next unread) from read_article (verification/article.py)
     article_check_failed: bool = False  # a summary of a partly read article was sent back once
+    transcript_read: tuple | None = None  # (parts read, total, next unread) from read_transcript (verification/transcript.py)
+    transcript_check_failed: bool = False  # a summary of a partly read transcript was sent back once
     page_status: str = ""  # the page's own [Status] line as of the last page view
     views: list = field(default_factory=list)  # page views since the last step began: "" = read, else why not (check_unreadable)
     unreadable_steps: int = 0  # steps in a row whose page views all failed (the extension can't read the page)
@@ -108,6 +110,7 @@ class TaskState:
         self.views, self.unreadable_steps, self.view_error = [], 0, ""
         self.ui_check_failed = False
         self.article_read, self.article_check_failed = None, False
+        self.transcript_read, self.transcript_check_failed = None, False
         self.current_url = ""
         self.scrolls = {}
         self.edit_allowed = False

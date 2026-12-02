@@ -102,12 +102,18 @@ TOOLS = [
           {"from": {"type": "integer", "description": "first paragraph (pN)"},
            "to": {"type": "integer", "description": "last paragraph (pN)"},
            "whole": {"type": "boolean", "description": "true = the whole article (from `from` to the end)"}}),
+    _tool("read_transcript", "Read a YouTube video's transcript (opens its \"Show transcript\" panel) by numbered parts of "
+          "~30 s: [t12] 3:57 text. No from/to: the outline – chapters with their part numbers (a short transcript comes "
+          "whole). from/to: those parts. whole=true: all of it in one go (for a summary).",
+          {"from": {"type": "integer", "description": "first part (tN)"},
+           "to": {"type": "integer", "description": "last part (tN)"},
+           "whole": {"type": "boolean", "description": "true = the whole transcript (from `from` to the end)"}}),
     _tool("saved_login", "Sign in on this page with the login the user saved in Krify – you never see the username or "
           "password. Fills the sign-in form and clicks its button; a two-step sign-in (username, then password) "
           "needs it again for the next step."),
     _tool("more_tools", "Add tools you need but don't have: forms (fill_form, batch), tabs (new/switch/close tab), sheets "
           "(sheet_query, read_cells, go_to_cell, type_here), mouse (hover, drag), look (inspect), lists (get_records), "
-          "media (video), reading (read_article), login (saved_login).",
+          "media (video, read_transcript), reading (read_article), login (saved_login).",
           {"group": {"type": "string", "enum": ["forms", "tabs", "sheets", "mouse", "look", "lists", "media", "reading",
                                                 "login"]}}, ["group"]),
     _tool("note", "Save a fact for later, e.g. 'Amazon: iPhone 16 128GB ₹69,900'.", {"text": TEXT}, ["text"]),
@@ -131,7 +137,7 @@ TOOL_GROUPS = {
     "mouse": ["hover", "click_at", "drag"],
     "look": ["screenshot", "inspect"],
     "lists": ["get_records"],
-    "media": ["video"],
+    "media": ["video", "read_transcript"],
     "reading": ["read_article"],  # an article page (Agent.page_groups: the view's "PAGE  article" line)
     "login": ["saved_login"],  # only when the user saved a login for the site (Agent.page_groups)
 }
@@ -155,7 +161,7 @@ TASK_WORDS = {
     "sheets": re.compile(r"\b(google sheets?|spreadsheet|google docs?|sheet)\b", re.I),
     "mouse": re.compile(r"\b(drag|drop|slider|hover|right[- ]click|double[- ]click)\b", re.I),
     "media": re.compile(r"\b(video|playback|speed|pause|play(ing)?|mute|unmute|seek|rewind|forward|lecture|volume|"
-                        r"captions?|subtitles?|full[- ]?screen|theat(er|re) mode|autoplay|mini[- ]?player|\d{3,4}p|skip (the )?(ads?|adverts?))\b", re.I),
+                        r"captions?|subtitles?|full[- ]?screen|theat(er|re) mode|autoplay|mini[- ]?player|\d{3,4}p|skip (the )?(ads?|adverts?)|transcript|(summari[sz]e|summary of|key points of|explain) (this|the) (video|youtube))\b", re.I),
     "reading": re.compile(r"\b(articles?|blog|summari[sz]e|summary|tl;?dr|key points|main points|"
                           r"what does (it|the (article|post|page|blog)) say)\b", re.I),
 }

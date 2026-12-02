@@ -409,6 +409,25 @@ def reads_and_notes():
 
 
 @scenario
+def transcript_kept():
+    # A video summary read in two goes: both reads stay in the chat in full (a kept fact, not the site's one screen
+    # read), so the AI doesn't re-read the first half (checks/transcript_check.py looks for the markers in the last request).
+    chunks = iter([
+        '[Transcript] "Demo" – 15:00 · about 900 words · 37 parts of ~30 s\n[t1] 0:00 FIRST-HALF-MARKER hello\n'
+        "[Stopped before t26 to keep it short – read_transcript from=26 for more.]\n"
+        "[Transcript read so far: 25 of 37 parts (68%) – next unread: t26. For a summary, read the rest first.]",
+        '[Transcript] "Demo" – 15:00 · about 900 words · 37 parts of ~30 s\n[t26] 12:30 SECOND-HALF-MARKER bye\n'
+        "[End of the transcript.]\n[Transcript read so far: all 37 parts – the whole transcript.]",
+    ])
+    return Scenario("transcript_kept", "shop", ["summarize this video"], plans=[""],
+                    handlers={"read_transcript": lambda browser, args: next(chunks)}, replies=[
+        tool("read_transcript", whole=True),
+        tool("read_transcript", whole=True, **{"from": 26}),
+        tool("done", summary="A short summary of the whole video."),
+    ])
+
+
+@scenario
 def form_batch():
     return Scenario("form_batch", "form", ["add a dummy activity in crm"], plans=["not json"],
                     moves={("click", 16): "list"}, replies=[

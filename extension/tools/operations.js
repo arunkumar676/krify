@@ -516,6 +516,8 @@ export const operations = {
     await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: [READABILITY] });
     return callInPage("readArticle", [from, to, whole === true], null, 0);
   },
+  // A YouTube video's transcript by numbered parts (content.js readTranscript: opens "Show transcript", reads, closes it).
+  read_transcript: ({ from = null, to = null, whole = false } = {}) => callInPage("readTranscript", [from, to, whole === true], null, 0),
   async read_text({ scope = "screen" } = {}) {
     // The main page's text, then each embedded page's (shorter), under its own heading.
     const tab = await webTab();

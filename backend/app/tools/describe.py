@@ -45,6 +45,12 @@ def describe(name, args):
             if args.get("from") is None and args.get("to") is None:
                 return "📰 Read the article's outline"
             return f"📰 Read the article, paragraphs {args.get('from') or 1}–{args.get('to') or 'end'}"
+        case "read_transcript":
+            if args.get("whole"):
+                return "📝 Read the whole transcript" + (f" from part {args['from']}" if args.get("from") else "")
+            if args.get("from") is None and args.get("to") is None:
+                return "📝 Read the video's transcript outline"
+            return f"📝 Read the transcript, parts {args.get('from') or 1}–{args.get('to') or 'end'}"
         case "inspect": return f"🔍 Looking closer at [{args['ref']}]" if args.get("ref") else "🔍 Looking at the page structure"
         case "sheet_query": return f"📊 Ask the sheet: {args.get('sql')}"
         case _: return f"{name} {args}"

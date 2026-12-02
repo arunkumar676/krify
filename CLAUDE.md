@@ -218,6 +218,20 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   is gone – the generic click tool must not be used for it: its "your click worked" text (`verification/changes.py`) reads the
   player controls that appear on mouse-over as proof, so "Skip" was reported as done while the ad kept playing. A YouTube tab opened before the extension was
   reloaded has no `krify:player` listener: the reply says to reload the page.
+- **`read_transcript` (media group, YouTube watch pages)** – the article reader's design for a video's own text. `content.js`
+  `loadTranscript()` finds the "Show transcript" button by its words (not YouTube's class names), clicks it (opening the
+  description's "…more" first if needed), reads each segment's `innerText` ("3:57" + text), groups them into ~30-second parts
+  `[t12] 3:57 text`, reads the chapters list (`ytd-macro-markers-list-item-renderer`), keeps the result per video id (one click per
+  video) and closes the panel again (its lines would flood the page view). `readTranscript(from, to, whole)` answers like
+  `readArticle`: no arguments = the outline (chapters with their part numbers; a short transcript comes whole), `from`/`to` =
+  parts, `whole` = a summary read; each result ends with `[Transcript read so far: …]`. `verification/transcript.py`
+  (`note_transcript_read`, `check_transcript`) sends a summary of a partly read transcript back once, exactly like
+  `verification/article.py`. Its results are kept in the chat like a `find_text` hit (`keep_fact`, the newest `MAX_KEPT`), not as
+  the site's one screen read: the first real test summarised a 37-part video in two reads, the second read replaced the first with
+  the "older screen text removed" placeholder, and the AI read the first half again three times (54k tokens for one summary;
+  `checks/replay.py` scenario `transcript_kept` + `transcript_check.py` pin it). A video without a transcript gives an error text the model must report. YouTube's real HTML can't be
+  seen from here: `checks/js/transcript_test.js` runs the real `content.js` code on a fake page (needs Node, run by
+  `checks/transcript_check.py`), the selectors themselves need a real watch page.
 - **Whole forms in one call (`fill_form`, forms group)**: the AI sends every field by its [Form] name plus the
   submit button's text; `ToolsMixin.fill_form` (`tools/actions.py`, pure helpers in `tools/form_fill.py`) finds each
   field by name on a fresh page view (numbers may shift), fills it through `do_action` (all guards and Allow/Block
