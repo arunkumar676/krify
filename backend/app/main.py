@@ -279,6 +279,8 @@ def lan_ip():
 
 
 if __name__ == "__main__":
+    if closed := history.close_interrupted():
+        log.info("Marked %d task(s) cut off by the last server stop as stopped", closed)
     if HOST not in LOOPBACK:
         ip = lan_ip() if HOST in ("0.0.0.0", "::") else HOST
         log.info("Other PCs on your network can connect: in Krify's side panel → Server, enter %s "

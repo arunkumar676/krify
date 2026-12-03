@@ -65,6 +65,25 @@ NUDGE = (
 )
 
 
+def check_answer(state, text):
+    """The checks a final answer goes through, whether it came as plain text or through the `done` tool.
+    → (side-panel line, text sent back to the AI) for the first check that refuses it, or None. Each check
+    refuses only once, so the order matters."""
+    checks = (
+        (lambda: check_login_wall(state, text), "🔒 The page needs a sign-in – answer sent back"),
+        (lambda: check_ui_state(state), "🔍 Checking the page isn't showing an error before finishing"),
+        (lambda: check_claims(state, text), "🔍 Claim check: Krify said it did something it didn't – sent back"),
+        (lambda: check_filters(state, text), "🔍 The list may be filtered – asking Krify to check the filters first"),
+        (lambda: check_article(state, text), "📰 Only part of the article was read – asking Krify to read the rest first"),
+        (lambda: check_transcript(state, text), "📝 Only part of the transcript was read – asking Krify to read the rest first"),
+        (lambda: check_facts(state, text), "🔍 Fact check: answer sent back to be checked"),
+    )
+    for check, line in checks:
+        if rejection := check():
+            return line, rejection
+    return None
+
+
 class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin):
     """One agent per side-panel connection. Keeps the chat so follow-ups work."""
 
@@ -280,37 +299,17 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                 if not clear and text.lstrip().startswith(("{", "[", "```")):
                     # Still unreadable JSON after the nudge: never show raw JSON to the user.
                     text = "I finished, but my answer came out garbled. Please ask again."
-                if kind == "done" and (rejection := check_login_wall(self.state, text)):
-                    await self.ui("step", "🔒 The page needs a sign-in – answer sent back")
-                    self.messages.append({"role": "user", "content": rejection})
-                    continue
-                if kind == "ask" and (rejection := check_password_ask(self.state, {"question": text})):
-                    await self.ui("step", "🔒 Asking for a password in the chat isn't allowed – sent back")
-                    self.messages.append({"role": "user", "content": rejection})
-                    continue
-                if kind == "done" and (rejection := check_ui_state(self.state)):
-                    await self.ui("step", "🔍 Checking the page isn't showing an error before finishing")
-                    self.messages.append({"role": "user", "content": rejection})
-                    continue
-                if rejection := check_claims(self.state, text):  # same check as the done / ask_user tools
-                    await self.ui("step", "🔍 Claim check: Krify said it did something it didn't – sent back")
-                    self.messages.append({"role": "user", "content": rejection})
-                    continue
-                if kind == "done" and (rejection := check_filters(self.state, text)):
-                    await self.ui("step", "🔍 The list may be filtered – asking Krify to check the filters first")
-                    self.messages.append({"role": "user", "content": rejection})
-                    continue
-                if kind == "done" and (rejection := check_article(self.state, text)):
-                    await self.ui("step", "📰 Only part of the article was read – asking Krify to read the rest first")
-                    self.messages.append({"role": "user", "content": rejection})
-                    continue
-                if kind == "done" and (rejection := check_transcript(self.state, text)):
-                    await self.ui("step", "📝 Only part of the transcript was read – asking Krify to read the rest first")
-                    self.messages.append({"role": "user", "content": rejection})
-                    continue
-                if kind == "done" and (rejection := check_facts(self.state, text)):
-                    await self.ui("step", "🔍 Fact check: answer sent back to be checked")
-                    self.messages.append({"role": "user", "content": rejection})
+                if kind == "done":
+                    refused = check_answer(self.state, text)  # same checks as the done tool
+                elif rejection := check_password_ask(self.state, {"question": text}):
+                    refused = "🔒 Asking for a password in the chat isn't allowed – sent back", rejection
+                elif rejection := check_claims(self.state, text):  # same check as the ask_user tool
+                    refused = "🔍 Claim check: Krify said it did something it didn't – sent back", rejection
+                else:
+                    refused = None
+                if refused:
+                    await self.ui("step", refused[0])
+                    self.messages.append({"role": "user", "content": refused[1]})
                     continue
                 self.state.ask_login = kind == "ask" and is_login_ask(self.state, {"question": text})
                 await self.finish(kind, text)
@@ -360,33 +359,9 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     self.messages.append({**tool_msg, "content": DONE_TOO_EARLY})
                 elif name == "done":
                     summary = args.get("summary", "Done.")
-                    if rejection := check_login_wall(self.state, summary):
-                        await self.ui("step", "🔒 The page needs a sign-in – answer sent back")
-                        self.messages.append({**tool_msg, "content": rejection})
-                        continue
-                    if rejection := check_ui_state(self.state):
-                        await self.ui("step", "🔍 Checking the page isn't showing an error before finishing")
-                        self.messages.append({**tool_msg, "content": rejection})
-                        continue
-                    if rejection := check_claims(self.state, summary):
-                        await self.ui("step", "🔍 Claim check: Krify said it did something it didn't – sent back")
-                        self.messages.append({**tool_msg, "content": rejection})
-                        continue
-                    if rejection := check_filters(self.state, summary):
-                        await self.ui("step", "🔍 The list may be filtered – asking Krify to check the filters first")
-                        self.messages.append({**tool_msg, "content": rejection})
-                        continue
-                    if rejection := check_article(self.state, summary):
-                        await self.ui("step", "📰 Only part of the article was read – asking Krify to read the rest first")
-                        self.messages.append({**tool_msg, "content": rejection})
-                        continue
-                    if rejection := check_transcript(self.state, summary):
-                        await self.ui("step", "📝 Only part of the transcript was read – asking Krify to read the rest first")
-                        self.messages.append({**tool_msg, "content": rejection})
-                        continue
-                    if rejection := check_facts(self.state, summary):
-                        await self.ui("step", "🔍 Fact check: answer sent back to be checked")
-                        self.messages.append({**tool_msg, "content": rejection})
+                    if refused := check_answer(self.state, summary):
+                        await self.ui("step", refused[0])
+                        self.messages.append({**tool_msg, "content": refused[1]})
                         continue
                     self.messages.append({**tool_msg, "content": "Reported to the user."})
                     await self.finish("done", summary)

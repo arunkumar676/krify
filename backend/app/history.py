@@ -53,6 +53,17 @@ def finish_task(task_id, status, summary, tokens, model=None, calls=0, prompt_to
         s.commit()
 
 
+def close_interrupted():
+    """At server start nothing can be running: a task still marked so was cut off when the server stopped
+    (its finish_task never ran). Mark it stopped, so History doesn't show it as running forever."""
+    with session() as s:
+        result = s.exec(update(Task).where(Task.status == "running").values(
+            status="stopped", summary="Interrupted – the server was stopped.",
+            finished_at=datetime.datetime.now(datetime.timezone.utc)))
+        s.commit()
+        return result.rowcount
+
+
 def claim_legacy(client):
     """Tasks saved before history was per person belong to whoever uses this PC itself."""
     with session() as s:
