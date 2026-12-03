@@ -14,6 +14,7 @@ import datetime
 import os
 from pathlib import Path
 
+from sqlalchemy import event
 from sqlmodel import Field, Session, SQLModel, create_engine
 
 DB_FILE = Path(__file__).resolve().parents[1] / "krify.db"
@@ -91,6 +92,15 @@ class Limit(SQLModel, table=True):
 
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {})
+
+
+if DATABASE_URL.startswith("sqlite"):
+    @event.listens_for(engine, "connect")
+    def _wal(conn, _record):
+        """WAL: a save is added to krify.db-wal (quick) and the History/Report screens can read meanwhile."""
+        conn.execute("PRAGMA journal_mode=WAL")
+
+
 SQLModel.metadata.create_all(engine)
 
 

@@ -18,6 +18,8 @@ Thumbs.db
 # Local usage counts
 backend/usage.json
 backend/krify.db
+backend/krify.db-wal
+backend/krify.db-shm
 backend/usage.json.imported
 
 # Refactor safety checks (backend/checks/run.py): outputs and the locally recorded baseline
