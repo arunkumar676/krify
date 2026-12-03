@@ -32,7 +32,7 @@ from app.llm import report
 from app.llm.client import ask_ai, skip_model
 from app.memory.transcript import MemoryMixin
 from app.output.answer import OutputMixin, preview
-from app.output.text_reply import clean_text_reply, plain_answer, reads_as_answer
+from app.output.text_reply import clean_text_reply, plain_answer, quoted_from, reads_as_answer
 from app.tools.actions import ToolsMixin
 from app.tools.describe import describe
 from app.tools.ops import (
@@ -49,7 +49,7 @@ from app.tools.ops import (
 )
 from app.verification.changes import change_lines, click_result, opened_site_asked, opened_what_asked, same_page
 from app.verification.article import check_article, note_article_read
-from app.verification.transcript import check_transcript, note_transcript_read
+from app.verification.transcript import check_ask_first, check_transcript, check_transcript_first, note_transcript_read
 from app.verification.claims import check_claims, check_handoff
 from app.verification.facts import WRONG_PAGE, WRONG_PRODUCT, check_facts, missing_models, missing_words
 from app.verification.filters import FILTER_HINT, check_filters, filter_dropdowns
@@ -267,6 +267,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     # model's statement right after this turn's own actions (reads_as_answer). Every check
                     # below still runs on it.
                     if MODELS.get(model, {}).get("tier") == "strong" and (plain := plain_answer(text)):
+                        if plain == "ask" and quoted_from(text, self.state.seen):
+                            plain = "done"  # a quote that ends in "?" is what the AI read, not a question to the user
                         kind, clear = plain, True
                     elif self.state.actions[self.state.turn_start:] and reads_as_answer(text):
                         clear = True
@@ -341,6 +343,11 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     args = json.loads(call.function.arguments or "{}")
                 except json.JSONDecodeError:
                     args = {}
+                asking = name == "video" and str(args.get("action", "")).lower() == "ask"
+                if name == "read_transcript":
+                    self.state.transcript_tried = True  # even if it fails
+                if asking:
+                    self.state.ask_tried = True  # even if it fails: then read_transcript is the fallback
 
                 if finished:
                     self.messages.append({**tool_msg, "content": "Skipped."})
@@ -457,6 +464,14 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     tool_msg["content"] = result
                     self.messages.append(tool_msg)
                     self.keep_fact(tool_msg)
+                    check_progress(self.state, name, False)
+                elif name == "read_transcript" and (refusal := check_ask_first(self.state)):
+                    await self.ui("step", "🎬 Asking YouTube first – cheaper than reading the whole transcript")
+                    self.messages.append({**tool_msg, "content": refusal})
+                    check_progress(self.state, name, False)
+                elif asking and (refusal := check_transcript_first(self.state)):
+                    await self.ui("step", "📝 The exact words are wanted – reading the transcript, not asking YouTube")
+                    self.messages.append({**tool_msg, "content": refusal})
                     check_progress(self.state, name, False)
                 elif name in READ_OPS:
                     on_sheet = name in SHEET_OPS | {"read_text"} and is_sheet(self.state.current_url)

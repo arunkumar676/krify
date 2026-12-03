@@ -21,16 +21,29 @@ const method = cut("    async readTranscript(", "    // Google Sheets: name of t
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
-function fakePage({ withButton = true, host = "www.youtube.com", pathname = "/watch" } = {}) {
+// How YouTube's accessible text reads a segment: "0:13 13 seconds …", "1:05 1 minute 5 seconds …".
+const spoken = (s) => (s < 60 ? `${s} seconds` : `${Math.floor(s / 60)} minute${s >= 120 ? "s" : ""}${s % 60 ? ` ${s % 60} seconds` : ""}`);
+
+// mode: "normal" (the panel is added when the button is clicked), "hidden" (the segments are in the page all the time but
+// another side panel is on top: innerText is "" and only textContent has the words – the real failure after Ask was used),
+// "emptyUntilOpen" (in the page, no text at all until the button is clicked).
+function fakePage({ withButton = true, host = "www.youtube.com", pathname = "/watch", mode = "normal" } = {}) {
   const state = { clicks: 0, closed: false, open: false };
-  const segments = Array.from({ length: 120 }, (_, i) => ({ innerText: `${clock(i * 5)}\nsegment ${i} talks about the iPhone camera and more words` }));
+  const segments = Array.from({ length: 120 }, (_, i) => {
+    const line = `segment ${i} talks about the iPhone camera and more words`;
+    if (mode === "hidden") return { innerText: "", textContent: `${clock(i * 5)} ${spoken(i * 5)} ${line}` };
+    if (mode === "emptyUntilOpen") {
+      return { get innerText() { return state.open ? `${clock(i * 5)}\n${line}` : ""; }, get textContent() { return state.open ? `${clock(i * 5)}${line}` : ""; } };
+    }
+    return { innerText: `${clock(i * 5)}\n${line}`, textContent: `${clock(i * 5)}${line}` };
+  });
   const chapters = [["0:00", "Intro"], ["3:57", "Camera Settings"], ["8:04", "Editing Workflow"], ["3:57", "Camera Settings"]]
     .map(([at, title]) => ({ innerText: `${at}\n${title}\n1 minute` }));
   const button = { textContent: " Show transcript ", getAttribute: () => "", click() { state.clicks++; state.open = true; } };
   const document = {
     title: "(302) The BEST iPhone Camera Settings - YouTube",
     querySelectorAll(sel) {
-      if (sel.includes("ytd-transcript-segment-renderer")) return state.open ? segments : [];
+      if (sel.includes("ytd-transcript-segment-renderer")) return mode === "normal" ? (state.open ? segments : []) : segments;
       if (sel.includes("ytd-macro-markers-list-item-renderer")) return chapters;
       if (sel.includes("tp-yt-paper-button")) return withButton ? [button] : [];
       return [];
@@ -74,6 +87,22 @@ function load(page) {
   assert.match(whole, /\[End of the transcript\.\]/);
   assert.match(whole, /\[Transcript read so far: all 20 parts – the whole transcript\.\]/);
   assert.equal(page.state.clicks, 1, "the second and third read use the saved text: no second click");
+
+  // ---- the panel is in the page but hidden (the Ask panel is on top): read from textContent, no click needed ----
+  const hidden = fakePage({ mode: "hidden" });
+  const fromHidden = await load(hidden).readTranscript(1, 2);
+  assert.match(fromHidden, /\[t1\] 0:00 segment 0 talks about/, fromHidden);
+  assert.match(fromHidden, /\[t2\] 0:30 segment 6 /);
+  assert.ok(!/seconds segment/.test(fromHidden), "the spoken '13 seconds' is not part of the text");
+  assert.equal(hidden.state.clicks, 0, "text was readable: the panel was not touched");
+  const longAgo = await load(fakePage({ mode: "hidden" })).readTranscript(11, 11);
+  assert.match(longAgo, /\[t11\] 5:00 segment 60 /, longAgo);
+
+  // ---- segments in the page but with no text at all: the panel is opened, then read ----
+  const empty = fakePage({ mode: "emptyUntilOpen" });
+  const afterOpen = await load(empty).readTranscript(1, 1);
+  assert.match(afterOpen, /\[t1\] 0:00 segment 0 /, afterOpen);
+  assert.equal(empty.state.clicks, 1, "the button was clicked once to bring the text up");
 
   // ---- the refusals ----
   await assert.rejects(() => load(fakePage({ withButton: false })).readTranscript(), /no .Show transcript. button/);

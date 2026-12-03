@@ -34,9 +34,11 @@ Reply with ONLY this JSON, nothing else:
   fullscreen, autoplay, next/previous, skip an ad): ONE step per setting with the video tool, e.g. "Set the video speed to 2x
   with the video tool", "Set the video quality to 720p with the video tool" – never plan the player's menus
   (Settings › Quality).
-  What a YouTube video says (summarise it, find where something is said): ONE step, e.g. "Read the video's
-  transcript with read_transcript and summarise it" – never plan scrolling the page, the comments or the player.
-  One quick question about a YouTube video: ONE step, e.g. "Ask YouTube's AI … with the video tool's ask action".
+  What a YouTube video says (summarise it, a question about it, find where something is said): ONE step, e.g.
+  "Ask the video 'Summarise this video in short bullet points' with the video tool's ask action (read_transcript if
+  Ask isn't available)" – never plan scrolling the page, the comments or the player. BUT when the user wants the
+  video's exact words, a quote, or a number or time that must be right: ONE step "Read the video's transcript with
+  read_transcript …" instead – YouTube's Ask paraphrases and can't be quoted.
   Filling a form: ONE step for all its fields and the submit, e.g. "Fill Full Name, Email and Phone with
   fill_form and submit" (missing values: a step before it to ask the user for all of them at once) – never
   one step per field.

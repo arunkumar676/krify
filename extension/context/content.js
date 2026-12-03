@@ -1574,7 +1574,7 @@ if (!window.__krify) {
   // transcript is only partly read – keep the wording in step with TRANSCRIPT_SO_FAR there).
   const TRANSCRIPT_SHORT = 5000; // characters: a transcript this short comes whole on the first call
   const TRANSCRIPT_MAX = 6000; // characters of parts per read_transcript call (not in Unrestricted mode)
-  const TRANSCRIPT_WHOLE = 12000; // characters for whole=true (a summary): ~3k tokens, so a first read still fits Groq's 8k-token-a-minute limit
+  const TRANSCRIPT_WHOLE = 9000; // characters for whole=true (a summary): ~2.3k tokens – 12000 still made a first read exceed Groq's 8k-tokens-a-minute limit (8,263 requested)
   const PART_SECONDS = 30;
   const TIME_ONLY = /^\d{1,2}(:\d{2}){1,2}$/;
   const TRANSCRIPT_PANEL = 'ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-searchable-transcript"]';
@@ -1586,6 +1586,28 @@ if (!window.__krify) {
     return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
   };
   const transcriptSegments = () => [...document.querySelectorAll("ytd-transcript-segment-renderer, transcript-segment-view-model")];
+
+  // The panel's lines as [{ at: "3:57", sec, text }]. A panel YouTube keeps in the page but isn't showing (another side panel,
+  // such as the Ask panel, is on top) has segments whose innerText is empty – the first real failure: "no text (yet)" after
+  // 16 ms. Their textContent still has the words, on one line: "0:13 13 seconds Oh my goodness…".
+  function transcriptRows() {
+    const rows = [];
+    for (const segment of transcriptSegments()) {
+      const lines = (segment.innerText || "").split("\n").map(squash).filter(Boolean);
+      const i = lines.findIndex((l) => TIME_ONLY.test(l));
+      let at = "";
+      let text = "";
+      if (i >= 0) {
+        at = lines[i];
+        text = lines.filter((_, j) => j !== i).join(" ");
+      } else {
+        const m = squash(segment.textContent).match(/^(\d{1,2}(?::\d{2}){1,2})\s+(?:\d+\s+(?:hours?|minutes?|seconds?)\s+)*(.+)$/i);
+        if (m) [, at, text] = m;
+      }
+      if (at && text) rows.push({ at, sec: clockSeconds(at), text });
+    }
+    return rows;
+  }
 
   // The "Show transcript" button, found by its words (YouTube's element names change; its words rarely do).
   function transcriptButton() {
@@ -1613,7 +1635,8 @@ if (!window.__krify) {
     const key = new URLSearchParams(location.search).get("v") || location.pathname;
     if (transcriptCache?.key === key) return transcriptCache.t;
     let openedHere = false;
-    if (!transcriptSegments().length) {
+    let rows = transcriptRows();
+    if (!rows.length) { // no panel in the page – or one that is there but no text can be read from: open it
       let button = transcriptButton();
       if (!button) { // the description is folded: its "…more" shows the Transcript section
         document.querySelector("#description-inline-expander #expand, tp-yt-paper-button#expand")?.click();
@@ -1623,14 +1646,7 @@ if (!window.__krify) {
       if (!button) throw new Error("There is no “Show transcript” button on this page – this video may have no transcript.");
       button.click();
       openedHere = true;
-      for (let i = 0; i < 20 && !transcriptSegments().length; i++) await sleep(250);
-    }
-    const rows = [];
-    for (const segment of transcriptSegments()) {
-      const lines = (segment.innerText || segment.textContent || "").split("\n").map(squash).filter(Boolean);
-      const i = lines.findIndex((l) => TIME_ONLY.test(l));
-      const text = lines.filter((_, j) => j !== i).join(" ");
-      if (i >= 0 && text) rows.push({ at: lines[i], sec: clockSeconds(lines[i]), text });
+      for (let i = 0; i < 20 && !(rows = transcriptRows()).length; i++) await sleep(250);
     }
     if (!rows.length) throw new Error("The transcript panel shows no text (yet) – try again in a moment.");
     const parts = []; // rows grouped into ~30-second parts

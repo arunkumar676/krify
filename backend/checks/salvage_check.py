@@ -61,10 +61,19 @@ NOT_TAKEN = {
     "harmony control tokens": "<|channel|>commentary to=functions.click <|message|>" + PROSE,
     "function recipient": "to=functions.click " + PROSE,
     "empty": "", "blank": "   \n", "none": None, "not text": 42,
+    # the model's own note to itself, seen in real logs as the "answer" sent to the user
+    "note as a done summary": '{"name": "none", "arguments": {"summary": "We have answer. Need to call done with summary."}}',
+    "note as bare prose": 'User just said "skip". We clicked skip already. Likely task done. Call done.',
+    "note as wrapper prose": '{"name": "answer", "arguments": We have answer. Need to call done with summary.}',
 }
 for name, raw in NOT_TAKEN.items():
     assert salvage(raw, TOOLS) is None, (name, salvage(raw, TOOLS))
 print("ok: not salvaged:", ", ".join(NOT_TAKEN))
+# a real answer that only sounds a little like a note is still taken
+REAL = "The real name of the streamer known as chocoTaco is Jacob Throop, often called Jake."
+assert salvage(REAL, TOOLS).content == REAL
+assert done_summary(salvage('{"name": "none", "arguments": {"summary": "Ad skipped and the video is playing."}}', TOOLS)) == "Ad skipped and the video is playing."
+print("ok: real answers are still salvaged")
 
 
 # ---- the raw output is read from the error and kept for the LLM report ----

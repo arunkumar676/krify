@@ -239,8 +239,23 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   for a browser action). The answer is what follows the last place the question is shown, cut at "AI can make mistakes" (the suggested
   questions follow it). It is returned as "YouTube's AI answered (Krify can't check it): …"; the rule tells the model to say so and to
   use `read_transcript` for anything that matters (a number, a quote) or when Ask isn't offered. The panel is left open (the user
-  sees the answer). Only one screenshot of the panel was seen: `checks/js/ask_test.js` runs the real code on a fake panel
-  (`checks/transcript_check.py`), the selectors themselves need a real watch page.
+  sees the answer). First real test: it worked (7.7k tokens for one answer, against 27k for a transcript summary).
+  **Order of use (the media rule in `prompt.py`, the planner text in `understand.py`): Ask first** for a summary or any question
+  about a video (the answer comes from YouTube's AI, may add facts from the web, and can't be fact-checked), **`read_transcript` as
+  the fallback** when Ask isn't offered, fails or is unclear, and straight away for exact words, a quote, a number or time that must
+  be right, or when the user says "transcript" (`checks/transcript_check.py` pins the order). The prompt alone was not enough: the
+  model picked the dedicated `read_transcript` tool for "summarize this video" (and a 3-word task skips the planner), so the order is
+  enforced in code too – `check_ask_first` (`verification/transcript.py`, called in the `run()` dispatch) refuses the first
+  `read_transcript` of a task once ("NOT DONE – ask YouTube first…") unless `video` `ask` was already called (`state.ask_tried`,
+  even a failed one) or the task wants the video's own words (`EXACT_WORDS`: transcript / exact / verbatim / quote / timestamp);
+  replay scenario `ask_first_guard`. The mirror guard `check_transcript_first` refuses the first `video` `ask` of a task that wants
+  the exact words (the planner had written an Ask step for "give me the exact words he says about the cat", and Ask's paraphrases went
+  out as quotes), once, unless `read_transcript` was already tried (replay scenario `transcript_first_guard`). The planner text says the
+  same. `loadTranscript` reads segment text with a fallback: a panel YouTube keeps in the page but isn't showing (the Ask panel on top)
+  has empty `innerText` – only `textContent` ("0:13 13 seconds Oh my goodness…") – and without the fallback it reported "no text
+  (yet)" after 16 ms; if no text can be read at all it clicks "Show transcript". `TRANSCRIPT_WHOLE` is 9,000 characters: 12,000 still made a first read exceed Groq's
+  8k-tokens-a-minute limit. `checks/js/ask_test.js` runs the real
+  code on a fake panel; the selectors themselves were tested on one real video only.
 - **Whole forms in one call (`fill_form`, forms group)**: the AI sends every field by its [Form] name plus the
   submit button's text; `ToolsMixin.fill_form` (`tools/actions.py`, pure helpers in `tools/form_fill.py`) finds each
   field by name on a fresh page view (numbers may shift), fills it through `do_action` (all guards and Allow/Block
@@ -280,7 +295,10 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   model when `plain_answer()` (`output/text_reply.py`) reads it as a finished answer (→ done) or a question ending in
   "?" (→ ask); or from any model when it comes right after this turn's own actions (`state.actions[turn_start:]`) and
   `reads_as_answer()` says it is a statement (→ done). "I will…/Let me…/Next…", `[n]` and code-like text are always
-  asked again. **Known gap (pinned by `checks/replay.py`)**: plain-text replies skip the plan-approval gate (only
+  asked again. A reply ending in "?" is a question to the user (→ ask) **unless it is a passage the AI read word for word**
+  (`quoted_from` in `output/text_reply.py`, against `state.seen`, transcript `[tN] m:ss` markers ignored): an exact-words task once
+  ended as an "ask" because the quote it found ended in "?", and the user's next message was then taken as the answer to it
+  (`checks/transcript_check.py`). **Known gap (pinned by `checks/replay.py`)**: plain-text replies skip the plan-approval gate (only
   matters after an Update, since an Approve/Reject happens before the first agent call).
 - **View mode (`VIEW_MODE`, default `full`)**: `hybrid` sends a page that differs from the last *full* view in a few lines as
   just those lines (`context/delta.py`, used by `add_with_page` in `memory/transcript.py`): `[Page unchanged…]`, a
@@ -326,7 +344,8 @@ A malformed tool call (Groq `tool_use_failed`; mostly gpt-oss writing its answer
 `answer` / `name=done`, or as prose where the JSON arguments belong) is handled in `_try_model` before anything else.
 Groq sends the raw output back as `failed_generation`; `llm/salvage.py` turns the shapes it is sure about into a normal
 reply: a `done` / `ask_user` call, or a plain-text message that the loop's plain-text path checks like any other answer
-(recorded as status `salvaged`, 0 tokens, no retry). Anything else is asked again with a different temperature
+(recorded as status `salvaged`, 0 tokens, no retry). A reply that is the model's own note to itself ("We have answer. Need to call done with summary.", `THINKING` in `salvage.py`) is
+**not** salvaged – it was once sent to the user as the answer; it is asked again like any other broken reply. Anything else is asked again with a different temperature
 (`BROKEN_RETRY_TEMPS` in `config.py`: attempt 0 unchanged, then 0.3, then 0.1 – the same request tends to fail the same
 way) and after three failures the model is skipped for 30 s. The raw output is kept in the LLM report's error text.
 `checks/salvage_check.py` (run by `checks/run.py`) asserts the shapes and the retry temperatures.

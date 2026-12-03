@@ -91,6 +91,9 @@ assert "ask" in video_tool["function"]["parameters"]["properties"]["action"]["en
 assert "media" in task_groups("ask this video what the settings are") and "video ask" in prompt.system_prompt({"basic", "media"})
 assert "video ask" not in prompt.system_prompt({"basic"})
 assert describe("video", {"action": "ask", "value": "what settings?"}) == "🎬 Video: ask what settings?"
+# Ask first, the transcript as the fallback (and for exact words): the order the rule gives them in
+assert prompt.MEDIA.index("video ask") < prompt.MEDIA.index("read_transcript"), "the media rule must name Ask before the transcript"
+assert "If Ask isn't offered, fails" in prompt.MEDIA and "exact words" in prompt.MEDIA, "the fallback and the exact-words case are in the rule"
 print("ok: the video tool has the ask action, its rule is sent with the media group only, and it is described in the side panel")
 
 # ---- a summary read in two goes: the first read must still be in full for the last request (real Agent.run, replay) ----
@@ -107,6 +110,76 @@ last = " ".join(str(m.get("content")) for m in asks[-1]["messages"])
 assert "FIRST-HALF-MARKER" in last and "SECOND-HALF-MARKER" in last, "the last request must hold BOTH transcript reads in full"
 assert "older screen text removed" not in last, "a transcript read must not be replaced by the 'older screen text' placeholder"
 print("ok: a summary read in two goes keeps both reads in full (no re-reading of the first half)")
+
+# ---- a quote that ends in "?" is an answer, not a question to the user (the first real exact-words test ended as an "ask") ----
+from app.output.text_reply import plain_answer, quoted_from  # noqa: E402
+
+QUOTE = ("Mary, why don’t you go here? Look, I got you this new cat bed. Look. Yeah. Why do you want to try it or you just "
+         "want to completely avoid it like it’s made of poison?")
+assert plain_answer(QUOTE) == "ask", "the root cause: text ending in a question mark reads as a question for the user"
+read_once = [f'[Transcript] "Demo" – 26:00\n[t49] 25:30 something else entirely\n[t50] 25:35 {QUOTE}\n[End of the transcript.]']
+assert quoted_from(QUOTE, read_once), "a passage that was read, word for word, is a quote"
+assert quoted_from(f"“{QUOTE}”", read_once), "also inside quotation marks"
+across = ["[t49] 25:30 Mary, why don't you go here? Look,\n[t50] 25:35 I got you this new cat bed. Why do you want to try it?"]
+assert quoted_from("Mary, why don’t you go here? Look, I got you this new cat bed. Why do you want to try it?", across), \
+    "a quote that runs over two parts (the [tN] time markers between them are ignored, curly apostrophes too)"
+assert not quoted_from("Which storage size do you want, 128 GB or 256 GB for the iPhone 16e?", read_once), "a real question is not a quote"
+assert not quoted_from("Why do you want to try it?", read_once), "too short to tell"
+assert not quoted_from(QUOTE, []) and not quoted_from(QUOTE, None), "nothing read: nothing to quote"
+print("ok: a passage the AI read is an answer even when it ends in '?'; a real question to the user is still a question")
+
+# ---- Ask comes first: read_transcript before Ask is refused once (the model prefers the dedicated tool) ----
+from app.verification.transcript import check_ask_first  # noqa: E402
+
+s = state("summarize this video")
+first = check_ask_first(s)
+assert first and first.startswith("NOT DONE") and "action=ask" in first and "read_transcript" in first, first
+assert check_ask_first(s) is None, "refused once only"
+s = state("summarize this video")
+s.ask_tried = True
+assert check_ask_first(s) is None, "after Ask was tried (even a failed one) the transcript is the fallback"
+for wants_the_words in ("give me the exact words he says about the camera", "read the transcript and summarize it",
+                        "quote him on the price", "what is said at the timestamp 3:57", "what does he say word for word"):
+    assert check_ask_first(state(wants_the_words)) is None, wants_the_words
+s = state("summarize this video")
+s.ask_tried = s.ask_first_nudged = True
+s.start("thanks", False)
+assert not s.ask_tried and not s.ask_first_nudged, "a new message starts afresh"
+print("ok: read_transcript before Ask is refused once; not for 'transcript' / 'exact words' tasks, nor after Ask was tried")
+
+# ... and the other way round: a task that wants the exact words goes to the transcript, not to Ask
+from app.verification.transcript import check_transcript_first  # noqa: E402
+
+s = state("give me the exact words he says about the cat")
+refused = check_transcript_first(s)
+assert refused and refused.startswith("NOT DONE") and "read_transcript" in refused and "paraphrases" in refused, refused
+assert check_transcript_first(s) is None, "refused once only"
+s = state("give me the exact words he says about the cat")
+s.transcript_tried = True
+assert check_transcript_first(s) is None, "after read_transcript was tried (even a failed one) Ask is allowed"
+for ordinary in ("summarize this video", "what camera settings does he disable?", "ask this video who the creator is"):
+    assert check_transcript_first(state(ordinary)) is None, ordinary
+s = state("quote him on the price")
+s.transcript_tried = s.transcript_first_nudged = True
+s.start("thanks", False)
+assert not s.transcript_tried and not s.transcript_first_nudged, "a new message starts afresh"
+print("ok: Ask for an exact-words task is refused once and sent to the transcript; ordinary questions are not")
+
+rep = subprocess.run([sys.executable, "-m", "checks.replay", "transcript_first_guard"], capture_output=True, text=True, encoding="utf-8",
+                     env={**os.environ, "PYTHONUTF8": "1"}, cwd=str(Path(__file__).parent.parent), timeout=120)
+assert rep.returncode == 0, rep.stderr[-2000:]
+calls = [json.loads(line.split("browser: ", 1)[1])[0] for line in rep.stdout.splitlines() if line.startswith("[transcript_first_guard] browser: ")]
+assert "read_transcript" in calls and "video" not in calls, f"the transcript must be read and Ask not called: {calls}"
+assert "The exact words are wanted" in rep.stdout, "the side panel says why the step was refused"
+print("ok: replay – the AI's Ask is refused for 'exact words', it reads the transcript instead")
+
+rep = subprocess.run([sys.executable, "-m", "checks.replay", "ask_first_guard"], capture_output=True, text=True, encoding="utf-8",
+                     env={**os.environ, "PYTHONUTF8": "1"}, cwd=str(Path(__file__).parent.parent), timeout=120)
+assert rep.returncode == 0, rep.stderr[-2000:]
+browser = [json.loads(line.split("browser: ", 1)[1])[0] for line in rep.stdout.splitlines() if line.startswith("[ask_first_guard] browser: ")]
+assert "video" in browser and "read_transcript" not in browser, f"the transcript must not be read, Ask must be called: {browser}"
+assert "Asking YouTube first" in rep.stdout, "the side panel says why the step was refused"
+print("ok: replay – the AI's read_transcript is refused, it asks YouTube, and the transcript is never read")
 
 # ---- the tool, its group, its rule ----
 assert "read_transcript" in TOOL_GROUPS["media"] and "read_transcript" in READ_OPS

@@ -21,6 +21,12 @@ MIN_PROSE = 20  # characters: shorter is not an answer worth taking from a broke
 MAX_RAW = 1500  # characters of failed_generation kept in the LLM report
 WRAPPER = re.compile(r'^\s*\{\s*"name"\s*:\s*"(?P<name>[^"]*)"\s*,\s*"arguments"\s*:\s*', re.DOTALL)
 ONLY_KEY = {"summary": "done", "question": "ask_user"}  # a call with just this argument is meant for that tool
+# The model's own note to itself, not an answer ("We have answer. Need to call done with summary." / "User just said skip.
+# Likely task done. Call done."): taking it from a broken reply sent that text to the user as the answer.
+THINKING = re.compile(
+    r"\b(call (the )?done|need(s)? to call|should call|likely (the )?task (is )?done|(the )?user (just )?(said|asked|asks|wants|says)|"
+    r"we (already )?have (the )?answer|we need to (call|answer|respond|reply|provide|give)|we should (call|answer|respond|reply))\b",
+    re.I)
 
 
 def failed_generation(err):
@@ -57,6 +63,8 @@ def _prose(text):
         text = text[:-1].rstrip()
     if len(text) < MIN_PROSE or text.startswith(("{", "[", "```")) or "<|" in text or "to=functions" in text:
         return None
+    if THINKING.search(text):  # the model talking to itself: asked again instead
+        return None
     return text
 
 
@@ -79,7 +87,7 @@ def salvage(raw, tool_names):
     if (args := _arguments(rest)) is not None:
         tool = ONLY_KEY.get(next(iter(args))) if len(args) == 1 else None
         value = next(iter(args.values()), None)
-        if tool in tool_names and isinstance(value, str) and value.strip():
+        if tool in tool_names and isinstance(value, str) and value.strip() and not THINKING.search(value):
             call = ChatCompletionMessageToolCall(
                 id=f"call_salvaged_{uuid.uuid4().hex[:8]}", type="function",
                 function=Function(name=tool, arguments=json.dumps(args, ensure_ascii=False)),

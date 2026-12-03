@@ -73,6 +73,26 @@ INTENT = re.compile(
 CODE_LIKE = re.compile(r"\b(?:done|ask_user|click|type|select_option)\s*\(|\"(?:op|name|element|summary)\"\s*:|\[\d+\]")
 
 
+_MARKERS = re.compile(r"\[t\d+\]\s*\d{1,2}(?::\d{2}){1,2}")  # "[t50] 25:35" in a transcript read
+MIN_QUOTE_CHARS = 40  # shorter text is too likely to match by chance
+
+
+def _plain(text):
+    """Lower case, curly quotes straight, only letters/digits/spaces: so a quote matches however it was punctuated."""
+    text = re.sub(r"[’‘`´]", "'", str(text or "")).lower()
+    return " ".join(re.sub(r"[^a-z0-9']+", " ", text).split())
+
+
+def quoted_from(text, seen):
+    """True if a plain-text reply is a passage the AI READ – a transcript line, a sentence off a page – word for word. Its
+    last character is then no sign of a question to the user: the first real exact-words test ended with the task asking
+    "Mary, why don't you go here? … like it's made of poison?" (a quote ending in "?") and waited for an answer."""
+    text = _plain(text)
+    if len(text) < MIN_QUOTE_CHARS:
+        return False
+    return text in _plain(_MARKERS.sub(" ", "\n".join(str(s) for s in seen or [])))
+
+
 def plain_answer(text):
     """Free text that reads as a finished answer ("done") or a question to the user ("ask"); None when it
     may be thinking out loud, code or nonsense (then the model is asked again for a proper call)."""

@@ -419,11 +419,41 @@ def transcript_kept():
         '[Transcript] "Demo" – 15:00 · about 900 words · 37 parts of ~30 s\n[t26] 12:30 SECOND-HALF-MARKER bye\n'
         "[End of the transcript.]\n[Transcript read so far: all 37 parts – the whole transcript.]",
     ])
-    return Scenario("transcript_kept", "shop", ["summarize this video"], plans=[""],
+    return Scenario("transcript_kept", "shop", ["summarize this video from its transcript"], plans=[""],
                     handlers={"read_transcript": lambda browser, args: next(chunks)}, replies=[
         tool("read_transcript", whole=True),
         tool("read_transcript", whole=True, **{"from": 26}),
         tool("done", summary="A short summary of the whole video."),
+    ])
+
+
+@scenario
+def ask_first_guard():
+    # "summarize this video": the AI calls read_transcript first (it prefers the dedicated tool over video's ask action):
+    # refused once, with "ask YouTube first". It then asks, and answers from that – the transcript is never read
+    # (checks/transcript_check.py looks at the browser calls).
+    return Scenario("ask_first_guard", "shop", ["summarize this video"], plans=[""],
+                    handlers={"video": lambda browser, args: "YouTube's AI answered (Krify can't check it):\nA short summary of the video."},
+                    replies=[
+        tool("read_transcript", whole=True),
+        tool("video", action="ask", value="Summarise this video in short bullet points"),
+        tool("done", summary="YouTube's AI says: a short summary of the video."),
+    ])
+
+
+@scenario
+def transcript_first_guard():
+    # "give me the exact words…": the AI asks YouTube (its plan said so): refused once – Ask paraphrases – and it reads the
+    # transcript instead (checks/transcript_check.py looks at the browser calls: no "video", one "read_transcript").
+    return Scenario("transcript_first_guard", "shop", ["give me the exact words he says about the cat"], plans=[""],
+                    handlers={"video": lambda browser, args: "YouTube's AI answered (Krify can't check it):\nA paraphrase.",
+                              "read_transcript": lambda browser, args: '[Transcript] "Demo" – 1:00 · about 20 words · 2 parts of ~30 s\n'
+                                  "[t1] 0:00 Mary, stop stepping on my mixer.\n[End of the transcript.]\n"
+                                  "[Transcript read so far: all 2 parts – the whole transcript.]"},
+                    replies=[
+        tool("video", action="ask", value="What exact words does he say about the cat?"),
+        tool("read_transcript", whole=True),
+        tool("done", summary="He says: “Mary, stop stepping on my mixer.” (0:00)"),
     ])
 
 

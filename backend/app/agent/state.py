@@ -50,6 +50,10 @@ class TaskState:
     article_check_failed: bool = False  # a summary of a partly read article was sent back once
     transcript_read: tuple | None = None  # (parts read, total, next unread) from read_transcript (verification/transcript.py)
     transcript_check_failed: bool = False  # a summary of a partly read transcript was sent back once
+    ask_tried: bool = False  # YouTube's Ask (video action ask) was called this task (verification/transcript.py check_ask_first)
+    ask_first_nudged: bool = False  # read_transcript before Ask was refused once
+    transcript_tried: bool = False  # read_transcript was called this task (check_transcript_first)
+    transcript_first_nudged: bool = False  # Ask for a task that wants the exact words was refused once
     page_status: str = ""  # the page's own [Status] line as of the last page view
     views: list = field(default_factory=list)  # page views since the last step began: "" = read, else why not (check_unreadable)
     unreadable_steps: int = 0  # steps in a row whose page views all failed (the extension can't read the page)
@@ -111,6 +115,8 @@ class TaskState:
         self.ui_check_failed = False
         self.article_read, self.article_check_failed = None, False
         self.transcript_read, self.transcript_check_failed = None, False
+        self.ask_tried = self.ask_first_nudged = False
+        self.transcript_tried = self.transcript_first_nudged = False
         self.current_url = ""
         self.scrolls = {}
         self.edit_allowed = False
