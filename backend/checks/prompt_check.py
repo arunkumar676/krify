@@ -51,32 +51,32 @@ for size in range(len(OPTIONAL) + 1):
                     problems.append(f"groups {sorted(groups)}, topics {sorted(topics)}: the '{topic}' block is {'missing' if topic in topics else 'sent'}")
             checked += 1
 
-# URL_TOPICS (the YouTube address rules) are chosen only while Show animations is off.
+# URL_TOPICS (the YouTube/Google/Amazon address rules) are chosen only while Shortcut mode is on.
 for topic in prompt.URL_TOPICS:
     if topic not in prompt.TOPICS:
         problems.append(f"URL_TOPICS has '{topic}', which isn't a topic")
 yt_task, yt_view = "search youtube for iphone 16e review", "PAGE https://www.youtube.com/results?search_query=x"
 for got, want, what in (
-    (prompt.task_topics(yt_task, animations=True), set(), "task, animations on"),
-    (prompt.task_topics(yt_task, animations=False), {"youtube"}, "task, animations off"),
-    (prompt.page_topics(yt_view, animations=True), set(), "page, animations on"),
-    (prompt.page_topics(yt_view, animations=False), {"youtube"}, "page, animations off"),
-    (prompt.task_topics("cheapest iphone on amazon", animations=True), {"shopping"}, "shopping, animations on"),
-    (prompt.task_topics("cheapest iphone on amazon", animations=False), {"shopping", "amazon"}, "shopping, animations off"),
-    (prompt.task_topics("open my inbox", animations=False), set(), "unrelated task, animations off"),
-    (prompt.task_topics("search google for iphone 16e", animations=False), {"google"}, "google task, animations off"),
-    (prompt.task_topics("search google for iphone 16e", animations=True), set(), "google task, animations on"),
-    (prompt.task_topics("google the best phone under 20000", animations=False), {"google"}, "'google the …', animations off"),
-    (prompt.task_topics("open google sheets and add a row", animations=False), set(), "Google Sheets is not a search"),
-    (prompt.task_topics("fill the Google Docs table", animations=False), set(), "Google Docs is not a search"),
-    (prompt.page_topics("PAGE search results\n//www.google.com/search?q=x", animations=False), {"google"}, "google search page"),
-    (prompt.page_topics("PAGE grid\nhttps://docs.google.com/spreadsheets/d/1/edit", animations=False), set(), "a Google Sheet"),
-    (prompt.page_topics("PAGE video\nhttps://www.youtube.com/watch?v=x", animations=False), {"youtube"}, "youtube page address"),
-    (prompt.task_topics("find the cheapest iphone 16e on amazon.in", animations=False), {"amazon", "shopping"}, "amazon task, animations off"),
-    (prompt.task_topics("find the cheapest iphone 16e on amazon.in", animations=True), {"shopping"}, "amazon task, animations on"),
-    (prompt.task_topics("open amazon pay and check my balance", animations=False) - {"shopping"}, set(), "Amazon Pay is not the shop"),
-    (prompt.page_topics("PAGE search results\nhttps://www.amazon.in/s?k=x", animations=False), {"amazon"}, "amazon.in page address"),
-    (prompt.page_topics("PAGE home\nhttps://www.amazon.com/", animations=False), set(), "amazon.com is not covered"),
+    (prompt.task_topics(yt_task, shortcuts=False), set(), "task, shortcuts off"),
+    (prompt.task_topics(yt_task, shortcuts=True), {"youtube"}, "task, shortcuts on"),
+    (prompt.page_topics(yt_view, shortcuts=False), set(), "page, shortcuts off"),
+    (prompt.page_topics(yt_view, shortcuts=True), {"youtube"}, "page, shortcuts on"),
+    (prompt.task_topics("cheapest iphone on amazon", shortcuts=False), {"shopping"}, "shopping, shortcuts off"),
+    (prompt.task_topics("cheapest iphone on amazon", shortcuts=True), {"shopping", "amazon"}, "shopping, shortcuts on"),
+    (prompt.task_topics("open my inbox", shortcuts=True), set(), "unrelated task, shortcuts on"),
+    (prompt.task_topics("search google for iphone 16e", shortcuts=True), {"google"}, "google task, shortcuts on"),
+    (prompt.task_topics("search google for iphone 16e", shortcuts=False), set(), "google task, shortcuts off"),
+    (prompt.task_topics("google the best phone under 20000", shortcuts=True), {"google"}, "'google the …', shortcuts on"),
+    (prompt.task_topics("open google sheets and add a row", shortcuts=True), set(), "Google Sheets is not a search"),
+    (prompt.task_topics("fill the Google Docs table", shortcuts=True), set(), "Google Docs is not a search"),
+    (prompt.page_topics("PAGE search results\n//www.google.com/search?q=x", shortcuts=True), {"google"}, "google search page"),
+    (prompt.page_topics("PAGE grid\nhttps://docs.google.com/spreadsheets/d/1/edit", shortcuts=True), set(), "a Google Sheet"),
+    (prompt.page_topics("PAGE video\nhttps://www.youtube.com/watch?v=x", shortcuts=True), {"youtube"}, "youtube page address"),
+    (prompt.task_topics("find the cheapest iphone 16e on amazon.in", shortcuts=True), {"amazon", "shopping"}, "amazon task, shortcuts on"),
+    (prompt.task_topics("find the cheapest iphone 16e on amazon.in", shortcuts=False), {"shopping"}, "amazon task, shortcuts off"),
+    (prompt.task_topics("open amazon pay and check my balance", shortcuts=True) - {"shopping"}, set(), "Amazon Pay is not the shop"),
+    (prompt.page_topics("PAGE search results\nhttps://www.amazon.in/s?k=x", shortcuts=True), {"amazon"}, "amazon.in page address"),
+    (prompt.page_topics("PAGE home\nhttps://www.amazon.com/", shortcuts=True), set(), "amazon.com is not covered"),
 ):
     if got != want:
         problems.append(f"{what}: topics {sorted(got)}, expected {sorted(want)}")

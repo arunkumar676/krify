@@ -222,9 +222,9 @@
           </button>
           <div class="modes">
             <button id="modesBtn" class="chip boxed" aria-haspopup="true" aria-expanded="false" title="Switches that change how Krify works">
-              <svg class="ic"><use href="#i-sliders"/></svg><span class="label">Modes</span><span id="modesCount" class="count">2/4</span>
+              <svg class="ic"><use href="#i-sliders"/></svg><span class="label">Modes</span><span id="modesCount" class="count">2/5</span>
             </button>
-            <span id="modeDots" class="mode-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span id="modeDots" class="mode-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
             <div id="modesMenu" class="modes-menu" hidden>
               <label class="mode">
                 <span class="mode-text"><b>Show animations</b><small>Krify's cursor, typing and a glowing border on the page while it works</small></span>
@@ -241,6 +241,10 @@
               <label class="mode">
                 <span class="mode-text"><b>Same tab</b><small>Links that would open a new tab open in this tab instead (pop-up windows such as sign-in or payment pages still open separately)</small></span>
                 <input id="sameTabToggle" class="toggle" type="checkbox" checked />
+              </label>
+              <label class="mode">
+                <span class="mode-text"><b>Shortcut mode</b><small>Open direct YouTube / Google / Amazon links (search, filters, sorting) instead of clicking through the search box. Fewer steps</small></span>
+                <input id="shortcutsToggle" class="toggle" type="checkbox" />
               </label>
             </div>
           </div>

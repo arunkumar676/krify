@@ -116,7 +116,7 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
         self.task_id = None  # database id of the running task
         self.location = None  # where the user is, sent by the side panel with each task
         self.saved_logins = []  # sites the user saved a login for (extension/tools/logins.js): names only, never the login
-        self.animations = True  # the side panel's Show animations switch; off = the URL rules (prompt.py URL_TOPICS) are sent
+        self.shortcuts = False  # the side panel's Shortcut mode switch; on = the URL rules (prompt.py URL_TOPICS) are sent
         self.model = None  # model the task is currently using
 
         self.ui = ui_and_log  # async (type, text) -> None
@@ -215,7 +215,7 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
             # No gate answer (off, cooling down, failed): the task's own words and the page pick the groups,
             # and the AI can ask for one with more_tools – sending every group cost ~1,500 tokens a request.
             self.tool_groups = {"basic"} | set(self.router_groups or ()) | task_groups(task)
-            self.topics = task_topics(task, self.animations)
+            self.topics = task_topics(task, self.shortcuts)
         self.refresh_system()
         self.notes_at_last_read = 0
         nudged = False
@@ -245,7 +245,7 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                 await self.ui("step", "⏰ Few steps left – asking Krify to wrap up")
                 self.messages.append({"role": "user", "content": WRAP_UP})
             # prices: shop rules; a YouTube / Google search address: its shortcut rules (the view has no address line)
-            if more_topics := page_topics(f"{self.state.view_text}\n{self.state.current_url or ''}", self.animations) - self.topics:
+            if more_topics := page_topics(f"{self.state.view_text}\n{self.state.current_url or ''}", self.shortcuts) - self.topics:
                 self.topics |= more_topics
                 self.refresh_system()
             added = self.page_groups() - self.tool_groups

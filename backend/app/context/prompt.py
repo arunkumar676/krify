@@ -85,7 +85,7 @@ SHOPPING = """- Only the exact product asked for (iPhone 16 is not iPhone 16e): 
 - Several versions/prices (storage, size) and the user didn't choose: note each with its price, then ask_user with those options ("Flipkart: 128GB ₹59,900, 256GB ₹69,900. Which one?").
 - Report the listed price; bank/exchange offers separately ("₹66,405 with bank offer")."""
 
-# Topic "youtube": direct addresses, sent only while Show animations is off (nobody watches the steps; URL_TOPICS).
+# Topic "youtube": direct addresses, sent only while Shortcut mode is on (URL_TOPICS).
 YOUTUBE = """- YouTube: skip the search box, open_url the address: search youtube.com/results?search_query=word+word (+ between words); a clip youtube.com/watch?v=ID (add &t=90s to start at 90 s); channel youtube.com/@name or youtube.com/@name/videos; only today's uploads: add &sp=EgIIAg%253D%253D to the search address, exactly as written. To open one search result, open_url its watch?v= link. A URL only opens a page: like, subscribe, comment, save still need clicks."""
 
 # Topic "google": the same for Google search (all five patterns were opened in a real browser: results, images,
@@ -134,7 +134,8 @@ ALWAYS = [CORE, NAVIGATION, DROPDOWNS, LISTS, ANSWERS]
 # page call for them (task_topics / page_topics), then kept for the whole chat (like tool groups, so the
 # prompt only grows). topics=None = every block.
 TOPICS = {"shopping": SHOPPING, "youtube": YOUTUBE, "google": GOOGLE, "amazon": AMAZON}
-# Topics about shortcuts for when nobody watches: only chosen while the side panel's Show animations is off.
+# Shortcut topics (direct addresses instead of clicking through a search box): only chosen while the side panel's
+# Shortcut mode is on.
 URL_TOPICS = {"youtube", "google", "amazon"}
 TOPIC_WORDS = {
     "youtube": re.compile(r"\b(youtube|youtu\.be)\b", re.I),
@@ -158,17 +159,17 @@ PAGE_WORDS = {
 }
 
 
-def task_topics(task, animations=True):
-    """Topics the task's own words call for ('cheapest iphone 16 on amazon' → shopping). With animations on,
-    the URL-shortcut topics (URL_TOPICS) are left out: the user watches the steps, so Krify clicks as before."""
+def task_topics(task, shortcuts=False):
+    """Topics the task's own words call for ('cheapest iphone 16 on amazon' → shopping). With Shortcut mode off,
+    the URL-shortcut topics (URL_TOPICS) are left out, so Krify clicks through the site as before."""
     return {topic for topic, words in TOPIC_WORDS.items()
-            if words.search(task or "") and (not animations or topic not in URL_TOPICS)}
+            if words.search(task or "") and (shortcuts or topic not in URL_TOPICS)}
 
 
-def page_topics(view, animations=True):
+def page_topics(view, shortcuts=False):
     """Topics the current page view calls for (it shows prices → shopping), whatever the task said."""
     return {topic for topic, words in PAGE_WORDS.items()
-            if words.search(view or "") and (not animations or topic not in URL_TOPICS)}
+            if words.search(view or "") and (shortcuts or topic not in URL_TOPICS)}
 
 
 def rules(groups=None, topics=None):

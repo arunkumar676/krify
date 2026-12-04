@@ -440,9 +440,9 @@ async function sendTask(text) {
   await beginTask(); // Krify works in the tab you're looking at
   setBusy(true);
   // `logins`: only WHICH sites have a saved login, so the AI can be told one exists – never a username or password.
-  // `animations`: the Show animations switch. Off = nobody watches the steps, so the AI may use direct URLs.
+  // `shortcuts`: the Shortcut mode switch. On = the AI may open direct YouTube / Google / Amazon addresses.
   send({ type: "task", text, model: selectedModel, location: currentLocation(), logins: await savedSites(),
-         animations: cursorToggle.checked });
+         shortcuts: shortcutsToggle.checked });
 }
 
 // The page needs the user to sign in (the AI asked with ask_user login=true). Krify never asks for the password in
@@ -525,11 +525,11 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// ---------- Modes: the four switches (Show animations, Dev mode, Unrestricted, Same tab) ----------
+// ---------- Modes: the five switches (Show animations, Dev mode, Unrestricted, Same tab, Shortcut mode) ----------
 
 const modesBtn = $("modesBtn");
 const modesMenu = $("modesMenu");
-const MODE_SWITCHES = ["cursorToggle", "devModeToggle", "unrestrictedToggle", "sameTabToggle"];
+const MODE_SWITCHES = ["cursorToggle", "devModeToggle", "unrestrictedToggle", "sameTabToggle", "shortcutsToggle"];
 
 function closeModes() {
   modesMenu.hidden = true;
@@ -839,6 +839,17 @@ chrome.storage.local.get("sameTab").then(({ sameTab = true }) => {
 });
 sameTabToggle.addEventListener("change", () => {
   chrome.storage.local.set({ sameTab: sameTabToggle.checked });
+});
+
+// ---------- "Shortcut mode" switch (direct site addresses; sent with each task, read by the server's prompt) ----------
+
+const shortcutsToggle = $("shortcutsToggle");
+chrome.storage.local.get("shortcuts").then(({ shortcuts = false }) => {
+  shortcutsToggle.checked = shortcuts;
+  updateModes();
+});
+shortcutsToggle.addEventListener("change", () => {
+  chrome.storage.local.set({ shortcuts: shortcutsToggle.checked });
 });
 
 // ---------- manual test buttons ----------

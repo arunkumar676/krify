@@ -108,9 +108,10 @@ versions-and-prices and listed-price rules inside the Facts section; `youtube`: 
 `28` shopping / `14` plain web (no AI Overview), `&tbm=nws` news, `&tbs=qdr:d` / `qdr:w` past day / week, `site:`, `filetype:pdf`; `amazon`: `amazon.in/s?k=` with `&s=price-asc-rank`, `&s=review-rank`, `&i=electronics`,
 `&rh=p_36:MIN-MAX` (price in paise) – not for Amazon Pay/Prime/AWS) – only when the task says "google" but not Google Sheets/Docs/Drive/…). The page view
 has no address line, so `loop.py` appends the tab's `current_url` to the text `page_topics` is tried on. Only link patterns that were
-opened in a real browser go into these rules (a guessed YouTube `sp=` code did nothing). `URL_TOPICS` (`youtube`, `google`) are shortcuts for when nobody watches: the side
-panel sends its **Show animations** switch with each task (`animations`, `Agent.animations`, default on), and
-`task_topics` / `page_topics` leave those topics out while it is on (the user sees Krify click step by step as before). `system_prompt(groups, topics)` sends one
+opened in a real browser go into these rules (a guessed YouTube `sp=` code did nothing). `URL_TOPICS` (`youtube`, `google`, `amazon`) are shortcuts: the side
+panel sends its **Shortcut mode** switch with each task (`shortcuts`, `Agent.shortcuts`, default off; an older panel that
+sends none counts as off), and `task_topics` / `page_topics` add those topics only while it is on (off = Krify clicks through
+the site step by step). **Show animations** is separate and only changes what the page shows (cursor, glow, smooth scrolling). `system_prompt(groups, topics)` sends one
 when the task's words (`task_topics`) or the page (`page_topics`: a currency sign + number) call for it; `Agent.topics`
 is chosen per task and only grows within one, and `loop.py` calls `refresh_system()` when it grows. With no gate
 answer (off, cooling down, failed) the task's words and the page still pick the groups and topics – not "all of them". A new topic needs entries in `TOPIC_WORDS` and `PAGE_WORDS` (checked by `prompt_check.py`).
@@ -431,8 +432,8 @@ and remembered in `localStorage["krify-theme"]`. The middle of the panel shows o
 History / Report / Server / Saved logins / Test buttons – and only `setView(id)` switches it (the bottom dock and the
 header's Report / History buttons call it; so do the Allow/Block, plan-review and sign-in cards, so a question is never
 hidden behind another screen). Chat messages come from `post()` (bubble + time; Krify's get an avatar whose badge says
-ok / ask / bad); steps and the difficulty estimate stay plain timeline lines (`addEntry`). The four switches (Show
-animations, Dev mode, Unrestricted, Same tab) live in the **Modes** menu – ids and `chrome.storage.local` keys are
+ok / ask / bad); steps and the difficulty estimate stay plain timeline lines (`addEntry`). The five switches (Show
+animations, Dev mode, Unrestricted, Same tab, Shortcut mode) live in the **Modes** menu – ids and `chrome.storage.local` keys are
 unchanged. The task box is never disabled: while a task runs `start()` refuses to send and the typed text stays in it.
 Media queries at the end of the CSS drop labels, the mode dots and the status text as the panel narrows (no overflow from
 300 to 600 px). `backend/checks/login_js_check.py` runs the real panel in headless Chrome from `sidepanel.html`'s `<body>`
