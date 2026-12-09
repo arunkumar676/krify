@@ -65,6 +65,18 @@ class _Entry:
     order: int
 
 
+def chat_line(pages, entries):
+    """The site's own chat bot (content.js chatWidget, from the page or a widget's own frame) → one line,
+    '💬 CHAT BOT  Intercom – open it: [42] "Open chat"', or "" if the page has none."""
+    found = [chat for page in pages if isinstance(chat := (page.get("page") or {}).get("chat"), dict)]
+    if not found:
+        return ""
+    known = [str(chat.get("name") or "") for chat in found if chat.get("name") not in (None, "", "chat")]
+    ids = {i for chat in found for i in chat.get("ids") or []}
+    opens = [f'[{e.el["id"]}] "{_label(e.el["text"])}"' for e in entries if e.el["id"] in ids][:2]
+    return "💬 CHAT BOT" + (f"  {known[0]}" if known else "") + (f" – open it: {', '.join(opens)}" if opens else "")
+
+
 def dupes_warning(dupes):
     """[(label, [ids])] → the warning line(s) asking the AI to look closer before clicking."""
     return "\n".join(
@@ -797,6 +809,8 @@ def render(model, focus=""):
         links = [f'[{e.el["id"]}] "{_label(e.el["text"])}"' for e in entries
                  if SIGN_IN.search(_label(e.el["text"])) and not e.el["text"].startswith(("input", "textarea"))][:2]
         lines.append(f'🔒 LOGIN WALL  "{wall}"' + (f" – sign-in: {', '.join(links)}" if links else ""))
+    if chat := chat_line(pages, entries):
+        lines.append(chat)
     form = next((page["form"] for page in pages if page.get("form")), None)
     lines += form_lines(form, full)
 

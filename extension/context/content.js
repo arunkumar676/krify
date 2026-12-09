@@ -1450,6 +1450,74 @@ if (!window.__krify) {
     return "";
   }
 
+  // ---------- the site's own chat bot ----------
+  // Most sites have a chat bubble in a corner (support bot, sales chat, AI assistant). Found two ways:
+  // a known chat company's widget (its frame's address/title/name, or a container's id – never class names,
+  // where "drift"/"crisp" are ordinary words), or a button that opens one: a button anywhere whose name says
+  // so clearly (CHAT_STRONG: "chatbot", "AI assistant", Amazon's "Open Rufus panel" – it sits next to the search
+  // box, not in a corner), or a small button floating in a corner with a vaguer name (CHAT_LABEL: "Chat",
+  // "Need help?", "Support" – in a menu those are ordinary links). Links never count: they go to another page
+  // (Amazon's "Echo & Alexa" menu link). Returns { name, ids } ("" if none): the company or assistant ("chat" if
+  // unknown) and the numbered element(s) that open it in THIS frame. A widget's own frame (Intercom's launcher)
+  // answers for itself the same way. pageview.py shows it as a 💬 CHAT BOT line. Only seen, not used yet.
+  // checks/js/chat_test.js runs this code on fake buttons.
+  const CHAT_VENDORS = [
+    ["Intercom", /intercom/i], ["Zendesk", /zendesk|zopim|zdassets/i], ["Drift", /\bdrift(t|chat|-|_|\b)/i],
+    ["Tawk.to", /tawk/i], ["Crisp", /crisp\.chat|crisp-client|crisp-chatbox/i], ["HubSpot", /hubspot|hs-messages/i],
+    ["LiveChat", /livechat(inc)?\b|chat-widget-container/i], ["Freshchat", /freshchat|freshworks|fc_frame|fc_widget/i],
+    ["Tidio", /tidio/i], ["Olark", /olark/i], ["Zoho SalesIQ", /salesiq|zsiq/i], ["Chatwoot", /chatwoot/i],
+    ["Gorgias", /gorgias/i], ["Ada", /ada-embed|ada\.support/i], ["LivePerson", /liveperson|lpchat/i],
+    ["Smartsupp", /smartsupp/i], ["JivoChat", /jivo/i], ["Botpress", /botpress/i], ["Landbot", /landbot/i],
+    ["Chatbase", /chatbase/i], ["Voiceflow", /voiceflow/i], ["Kommunicate", /kommunicate/i],
+    ["Help Scout", /beacon-container|helpscout/i], ["Tars", /hellotars/i], ["Yellow.ai", /yellow\.ai|ymchat/i],
+    // Assistants built into a site (no company widget): named by their button.
+    ["Amazon Rufus", /\brufus\b|\bask alexa\b/i], ["Copilot", /\bcopilot\b/i],
+  ];
+  const CHAT_STRONG = /\b(chat ?bot|live ?chat|chat with (us|an? (agent|expert|assistant))|ai chat|(ai|virtual|shopping|smart) (assistant|agent)|ask (ai|alexa|rufus)|rufus|copilot)\b/i;
+  const CHAT_LABEL = /\b(chat|message us|talk to us|need help|ask (us|me|anything|a question)|assistant|help ?desk|support)\b/i;
+
+  function chatVendor(text) {
+    for (const [name, re] of CHAT_VENDORS) if (re.test(text)) return name;
+    return "";
+  }
+
+  function chatWidget(numbered) {
+    const meta = (el) => [el.id, el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("name"),
+      typeof el.className === "string" ? el.className : ""].filter(Boolean).join(" ");
+    // Inside a chat company's own frame: its buttons open the chat.
+    const own = window !== top ? chatVendor(location.hostname + location.pathname) : "";
+    if (own) {
+      const buttons = numbered.filter((n) => !/^(input|textarea|select)/.test(n.text));
+      const labelled = buttons.filter((n) => CHAT_LABEL.test(n.text + " " + meta(n.el)));
+      const ids = (labelled.length ? labelled : buttons.length <= 3 ? buttons : []).slice(0, 2).map((n) => n.id);
+      return { name: own, ids };
+    }
+    // A button that opens a chat: clearly named anywhere, or vaguely named and floating in a corner (its text,
+    // aria-label, title, id or class). Clearly named ones first.
+    const isButton = (el) => el.tagName === "BUTTON" || el.getAttribute("role") === "button" ||
+      (el.tagName === "A" && !el.getAttribute("href"));
+    const buttons = numbered.filter((n) => isButton(n.el));
+    const strong = buttons.filter((n) => CHAT_STRONG.test(n.text + " " + meta(n.el)));
+    const vague = buttons.filter((n) => !strong.includes(n) && floating(n.el) &&
+      (CHAT_LABEL.test(n.text + " " + meta(n.el)) || chatVendor(meta(n.el))));
+    const launchers = [...strong, ...vague];
+    // A known company's widget on this page: a shown frame (src/title/name) or a container (id) near the
+    // top of the page, where these scripts put them – not every element (a big page has thousands).
+    let vendor = "";
+    for (const el of document.querySelectorAll("iframe, body > [id], body > div > [id]")) {
+      const text = el.tagName === "IFRAME"
+        ? [el.src, el.title, el.name, el.id].filter(Boolean).join(" ")
+        : el.id;
+      const name = text && chatVendor(text);
+      if (!name) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width >= 24 && r.height >= 24 && isRendered(el)) { vendor = name; break; }
+    }
+    if (!vendor && !launchers.length) return "";
+    const named = launchers.map((n) => chatVendor(n.text + " " + meta(n.el))).find(Boolean);
+    return { name: vendor || named || "chat", ids: launchers.slice(0, 2).map((n) => n.id) };
+  }
+
   // A rough page type, as a hint to the AI (never used for decisions in code).
   function pageType(cardCount, numbered, results) {
     const url = location.href;
@@ -2247,6 +2315,7 @@ if (!window.__krify) {
         scrollY: Math.round(scrollY),
         scrollMax: Math.max(0, doc.scrollHeight - innerHeight),
         wall: window === top ? loginWall() : "", // the page says its content is for signed-in users (see loginWall)
+        chat: chatWidget(numbered), // the site's own chat bot, if one is on the page (see chatWidget)
         width: Math.round(innerWidth), // to tell a left sidebar / right column from the main area
         summary: window === top ? pageSummary() : "",
         facts: window === top ? seoFacts(pageType(mainCards || cards.length, numbered, results)) : [],

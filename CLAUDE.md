@@ -439,6 +439,18 @@ Media queries at the end of the CSS drop labels, the mode dots and the status te
 300 to 600 px). `backend/checks/login_js_check.py` runs the real panel in headless Chrome from `sidepanel.html`'s `<body>`
 – keep it a bare `<body>` tag, and keep the ids `checks/js/panel_test.js` uses.
 
+### The site's own chat bot (`chatWidget` in `content.js`, `chat_line` in `pageview.py`)
+
+Most sites have a chat bot (support bubble, sales chat, a built-in assistant such as Amazon's Rufus). `chatWidget()` reports it
+as `page.chat` = `{name, ids}`: a known chat company's widget (`CHAT_VENDORS`: frame src/title/name or a top-level container's
+id, shown and ≥24 px – never class names), a button anywhere whose name says so clearly (`CHAT_STRONG`: "chatbot", "AI
+assistant", "Open Rufus panel" – next to Amazon's search box, not in a corner), or a small floating corner button with a vaguer
+name (`CHAT_LABEL`: "Chat", "Need help?", "Support"). Links never count (Amazon's "Echo & Alexa" menu link). A widget's own frame
+reports itself. `pageview.py` shows one line, `💬 CHAT BOT  Amazon Rufus – open it: [23] "Open Rufus panel"`. First real test
+(Amazon, "open the chat bot and ask what it can help with"): without the line Krify searched for "Ask Alexa" for 25 steps (118k
+tokens); with it, 3 steps (18.5k). `checks/chat_check.py` (the line) + `checks/js/chat_test.js` (the real detection code on
+fake buttons, needs Node).
+
 ### Signing in: login walls and saved logins (`guardrails/login.py`, `extension/tools/logins.js`)
 
 The rule everything here follows from: **a password never goes through the AI.** What is typed in the task box goes
