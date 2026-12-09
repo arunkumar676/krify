@@ -10,6 +10,16 @@ from app.verification.facts import unexplained_numbers, unverified_phrases
 
 log = logging.getLogger("krify")
 
+# The answer already says where its facts came from ("Alexa says…", "the chat bot replied…").
+BOT_SAID = re.compile(r"\b(chat ?bot|bot|assistant|alexa|rufus|according to)\b", re.I)
+BOT_NOTE = "\n(This comes from the site's chat bot – Krify didn't check it on the site.)"
+
+
+def bot_note(text, bot_asked):
+    """The site's chat bot answered this task (ask_site_bot) but the answer gives its facts as Krify's own: say so.
+    The rule asks the AI to, and it doesn't always (first real test: Prime's prices as plain facts)."""
+    return text + BOT_NOTE if bot_asked and not BOT_SAID.search(text or "") else text
+
 
 def preview(text, limit=160):
     """Short one-line preview of a read result, for the dev-mode debug trace."""
@@ -60,6 +70,7 @@ class OutputMixin:
                 text = f"{text}\n⚠️ Krify couldn't confirm these numbers on the pages it read: {', '.join(missing)}"
             if missing := unverified_phrases(text, self.state.seen):
                 text = f"{text}\n⚠️ Krify couldn't confirm these names on the pages it read: {', '.join(missing)}"
+            text = bot_note(text, self.state.bot_asked)
         self.end_task(kind, text)
         if self.dev_mode and self.trace:
             steps = "\n".join(f"{i}. {t}" for i, t in enumerate(self.trace, 1))

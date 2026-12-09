@@ -165,6 +165,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
             groups.add("media")  # a video page: the video tool works even when the player hides its buttons
         if re.search(r"^PAGE  article\b", view, re.M):
             groups.add("reading")  # an article: read_article gives its outline, then the paragraphs asked for
+        if re.search(r"^💬 CHAT BOT\b", view, re.M):
+            groups.add("chatbot")  # the site has its own chat bot: ask_site_bot asks it in one call
         return groups
 
     def refresh_system(self):
@@ -572,7 +574,9 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                               f"{check_repeat(self.state, name, args, new_page)}{loop_note}")
                     more = any(c.function.name in ACTION_OPS for c in calls[i + 1:])
                     later = [_args_of(c) for c in calls[i + 1:] if c.function.name in ACTION_OPS]
-                    moved = failed or (layout(page) != layout(prev_page) and any(uses_element(a) for a in later))
+                    # The site's chat bot replied: the AI decides what to do with the reply before anything else runs.
+                    bot_reply = name == "ask_site_bot" and not failed
+                    moved = failed or bot_reply or (layout(page) != layout(prev_page) and any(uses_element(a) for a in later))
                     prev_page = page
                     if more and not moved and not loop_note and actions_done < MAX_BATCH:
                         self.messages.append({**tool_msg, "content": f"{result} (next step follows)"})
@@ -581,6 +585,10 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                         batch_stopped = BATCH_LIMIT if actions_done >= MAX_BATCH else (STEP_FAILED if failed else PAGE_MOVED)
                     # Show the AI the page after the last action, so it can check the result.
                     self.add_with_page(tool_msg, result, page, full=failed)
+                    if bot_reply:  # the reply is a fact read (fact check), kept whole like a find_text hit
+                        self.state.bot_asked = True
+                        self.state.seen.append(result)
+                        self.keep_fact(tool_msg, result)
                     if self.state.loop_question:
                         await self.stop_looping()
                         finished = True

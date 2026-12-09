@@ -45,6 +45,7 @@ def describe(name, args):
             if args.get("from") is None and args.get("to") is None:
                 return "📰 Read the article's outline"
             return f"📰 Read the article, paragraphs {args.get('from') or 1}–{args.get('to') or 'end'}"
+        case "ask_site_bot": return f"💬 Ask the site's chat bot: {args.get('question') or ''}".rstrip()
         case "read_transcript":
             if args.get("whole"):
                 return "📝 Read the whole transcript" + (f" from part {args['from']}" if args.get("from") else "")

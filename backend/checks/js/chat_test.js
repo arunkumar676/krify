@@ -14,8 +14,8 @@ const code = src.slice(a, b);
 
 // el: { tag, text, href, role, aria, id, cls, float } → a numbered element as numberElements makes it.
 let nextId = 0;
-function item({ tag = "BUTTON", text = "", href = null, role = null, aria = null, id = "", cls = "", float = false }) {
-  const attrs = { href, role, "aria-label": aria, title: null, name: null };
+function item({ tag = "BUTTON", text = "", href = null, role = null, aria = null, id = "", cls = "", float = false, expanded = null }) {
+  const attrs = { href, role, "aria-label": aria, title: null, name: null, "aria-expanded": expanded };
   const el = { tagName: tag, id, className: cls, float, getAttribute: (k) => attrs[k] ?? null };
   const kind = tag === "A" ? "link" : "button";
   nextId += 1;
@@ -48,8 +48,25 @@ const out = {};
   const echo = item({ tag: "A", text: "Echo & Alexa", href: "/alexa" });
   const help = item({ tag: "A", text: "Customer Service & Help", href: "/help" });
   const got = detect([echo, help, rufus]);
-  assert.deepEqual(got, { name: "Amazon Rufus", ids: [rufus.id] });
+  assert.deepEqual(got, { name: "Amazon Alexa", ids: [rufus.id] });
   out.amazon = got;
+}
+
+// 1b. Amazon renamed it "Open Alexa panel"; its code names still say "rufus". Still found, by either.
+{
+  const alexa = item({ text: "Open Alexa panel", cls: "nav-rufus-disco" });
+  assert.deepEqual(detect([alexa]), { name: "Amazon Alexa", ids: [alexa.id] });
+  out.amazon_alexa = true;
+}
+
+// 1c. The chat is open: its button says "Close Alexa panel" (expanded) and the panel's own buttons match "rufus" in
+//     their code names. No button to click (a click would close it), and never "Alexa overflow menu" (the real miss).
+{
+  const close = item({ text: "Close Alexa panel", cls: "nav-rufus-disco", expanded: "true" });
+  const overflow = item({ text: "Alexa overflow menu", cls: "rufus-overflow" });
+  const thumbs = item({ text: "thumbs up feedback", cls: "rufus-feedback" });
+  assert.deepEqual(detect([close, overflow, thumbs]), { name: "Amazon Alexa", ids: [], open: true });
+  out.amazon_open = true;
 }
 
 // 2. A floating "Chat with us" bubble with no company: found, name "chat".

@@ -62,10 +62,91 @@ else:
                          encoding="utf-8", timeout=60)
     assert run.returncode == 0, run.stderr[-2000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
-    assert out["amazon"]["name"] == "Amazon Rufus", out
+    assert out["amazon"]["name"] == "Amazon Alexa" and out["amazon_open"], out
     # What content.js reports for Amazon becomes the line the AI reads.
     model = copy.deepcopy(base)
     model["pages"][0]["page"]["chat"] = {"name": out["amazon"]["name"], "ids": [first["id"]]}
-    assert f'💬 CHAT BOT  Amazon Rufus – open it: [{first["id"]}]' in pageview.render(model).text
-    print("ok: content.js finds Amazon's Rufus button (not floating), floating bubbles, chat companies' frames; "
-          "not menu links or a header 'Support' button")
+    assert f'💬 CHAT BOT  Amazon Alexa – open it: [{first["id"]}]' in pageview.render(model).text
+    model["pages"][0]["page"]["chat"] = {"name": "Amazon Alexa", "ids": [], "open": True}
+    assert "💬 CHAT BOT  Amazon Alexa (open now – ask_site_bot without element)" in pageview.render(model).text
+    print("ok: content.js finds Amazon's Rufus/Alexa button (not floating), floating bubbles, chat companies' frames; "
+          "not menu links, a header 'Support' button or the open panel's own buttons; an open chat says so")
+
+# ---- Step 2: ask_site_bot – the real content.js ask code on fake chat panels (needs Node) ----
+if node:
+    run = subprocess.run([node, str(Path(__file__).parent / "js" / "site_bot_test.js")], capture_output=True, text=True,
+                         encoding="utf-8", timeout=60)
+    assert run.returncode == 0, run.stderr[-2000:]
+    reply = json.loads(run.stdout.strip().splitlines()[-1])["reply"]
+    assert reply.startswith("The site's chat bot answered (Krify can't check it") and "Just ask!" in reply, reply
+    print("ok: content.js asks a fake chat (opens it once, never the search box, Send / Enter / the arrow – not Attach, "
+          "waits past 'typing…', leaves out footer and buttons)")
+
+# ---- the tool, its group, its rule, its step text ----
+from app.agent.loop import Agent  # noqa: E402
+from app.agent.state import TaskState  # noqa: E402
+from app.context import prompt  # noqa: E402
+from app.guardrails import safety  # noqa: E402
+from app.tools.describe import describe  # noqa: E402
+from app.tools.ops import ACTION_OPS  # noqa: E402
+from app.tools.schemas import TOOL_GROUPS, task_groups, tools_for  # noqa: E402
+
+assert TOOL_GROUPS["chatbot"] == ["ask_site_bot"] and "ask_site_bot" in ACTION_OPS
+assert any(t["function"]["name"] == "ask_site_bot" for t in tools_for({"basic", "chatbot"}))
+assert not any(t["function"]["name"] == "ask_site_bot" for t in tools_for({"basic"}))
+assert "ask_site_bot" in prompt.system_prompt({"basic", "chatbot"}) and "ask_site_bot" not in prompt.system_prompt({"basic"})
+assert "chatbot" in task_groups("ask the site's chat bot about refunds") and "chatbot" not in task_groups("buy a mouse")
+assert describe("ask_site_bot", {"question": "Do you have a free plan?"}) == "💬 Ask the site's chat bot: Do you have a free plan?"
+agent = Agent(None, None, None, None)
+agent.state = TaskState()
+agent.state.view_text = view({"name": "Amazon Rufus", "ids": [first["id"]]})
+assert "chatbot" in agent.page_groups(), "a 💬 CHAT BOT line adds the chatbot group"
+agent.state.view_text = pageview.render(copy.deepcopy(base)).text
+assert "chatbot" not in agent.page_groups()
+print("ok: ask_site_bot is in the chatbot group, sent only when the page has a chat bot (or the task names one), with its rule")
+
+# ---- safety: a question is free; asking the bot to DO something risky, or giving it private data, asks the user ----
+def risk(question):
+    return safety.check("ask_site_bot", {"question": question}, "")
+
+
+for free in ["What can you help me with?", "Do you have a free plan?", "How do I cancel my order?",
+             "What is your refund policy?", "Can I pay with UPI?", "Tell me how to delete my account",
+             "Track my order 404-123", "Recommend a good book about cooking", "Find me a laptop under 50000"]:
+    assert risk(free) is None, (free, risk(free))
+for question, category in [("Cancel my order 404-123", "Deleting"), ("Can you cancel my subscription?", "Deleting"),
+                           ("How do I cancel my order? Please cancel it for me", "Deleting"),
+                           ("Place order for the blue one", "Money"), ("Order this in blue", "Money"),
+                           ("Book me a table for two", "Money"), ("Refund my last order", "Money"), ("My OTP is 4321, verify me", "Private data"),
+                           ("my card is 4111 1111 1111 1111", "Private data"), ("What is my password?", "Private data")]:
+    assert risk(question) == category, (question, risk(question), category)
+print("ok: questions go straight out; 'cancel my order' / payments / OTPs / card numbers get Allow/Block first")
+
+# ---- the real loop (replay): the bot's reply is still whole after the next action's page view ----
+import os  # noqa: E402
+import sys  # noqa: E402
+
+rep = subprocess.run([sys.executable, "-m", "checks.replay", "site_bot_kept"], capture_output=True, text=True, encoding="utf-8",
+                     env={**os.environ, "REPLAY_VERBOSE": "1", "PYTHONUTF8": "1"}, cwd=str(Path(__file__).parent.parent),
+                     timeout=120)
+assert rep.returncode == 0, rep.stderr[-2000:]
+asks = [json.loads(line.split("ask_ai: ", 1)[1]) for line in rep.stdout.splitlines() if line.startswith("[site_bot_kept] ask_ai: ")]
+assert len(asks) == 3, f"expected 3 AI requests, got {len(asks)}"
+assert "ask_site_bot" in json.dumps(asks[0].get("tools")), "the chat bot line must add ask_site_bot from the first request"
+last = " ".join(str(m.get("content")) for m in asks[-1]["messages"])
+assert "BOT-REPLY-MARKER Prime costs ₹1,499 a year." in last, "the bot's reply must still be whole in the last request"
+assert "Allowed by you" not in rep.stdout and "Blocked" not in rep.stdout, "a plain question needs no Allow/Block"
+print("ok: replay – the 💬 line sends ask_site_bot, a plain question needs no Allow/Block, the reply is kept whole")
+
+# ---- the answer says the facts came from the bot (the model gave Prime's prices as plain facts) ----
+from app.output.answer import BOT_NOTE, bot_note  # noqa: E402
+
+assert bot_note("Prime costs ₹1,499 a year.", True).endswith(BOT_NOTE)
+assert bot_note("Alexa says Prime costs ₹1,499 a year.", True) == "Alexa says Prime costs ₹1,499 a year."
+assert bot_note("The chat bot replied: …", True) == "The chat bot replied: …"
+assert bot_note("Prime costs ₹1,499 a year.", False) == "Prime costs ₹1,499 a year."
+st = TaskState()
+st.bot_asked = True
+st.start("a new task", continuing=False)
+assert not st.bot_asked, "a new task starts without the bot's answer"
+print("ok: an answer from the bot that doesn't say so gets a note; a new task starts clean")

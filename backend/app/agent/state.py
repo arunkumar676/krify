@@ -52,6 +52,7 @@ class TaskState:
     transcript_check_failed: bool = False  # a summary of a partly read transcript was sent back once
     ask_tried: bool = False  # YouTube's Ask (video action ask) was called this task (verification/transcript.py check_ask_first)
     ask_first_nudged: bool = False  # read_transcript before Ask was refused once
+    bot_asked: bool = False  # the site's chat bot answered (ask_site_bot) this task: the answer must say so (OutputMixin.finish)
     transcript_tried: bool = False  # read_transcript was called this task (check_transcript_first)
     transcript_first_nudged: bool = False  # Ask for a task that wants the exact words was refused once
     page_status: str = ""  # the page's own [Status] line as of the last page view
@@ -116,6 +117,7 @@ class TaskState:
         self.article_read, self.article_check_failed = None, False
         self.transcript_read, self.transcript_check_failed = None, False
         self.ask_tried = self.ask_first_nudged = False
+        self.bot_asked = False
         self.transcript_tried = self.transcript_first_nudged = False
         self.current_url = ""
         self.scrolls = {}

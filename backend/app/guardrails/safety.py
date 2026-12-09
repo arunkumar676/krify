@@ -19,6 +19,17 @@ PRIVATE_FIELDS = (
     r"security code|expiry|expiration|aadhaar|pan number|bank account|ifsc"
 )
 
+# A question to the site's chat bot that only asks (ask_site_bot): not an order to do something.
+BOT_ASKING = (r"\s*(how|what|where|when|why|which|who|whose|is|are|am|do|does|did|can i|could i|should i|may i|"
+              r"tell me|explain|show me)\b")  # not "can you / will you …": those ask it to act
+# What a chat bot may be asked to DO, in a sentence ("Cancel my order 404-123").
+BOT_ACTS = {
+    "Deleting": r"cancel|delete|remove|deactivate|unsubscribe|close (my|the) account",
+    "Money": r"refund|return|exchange|pay|buy|purchase|place (an |my |the )?order|order (it|this|that|one|two|\d)|"
+             r"book (a|an|my|me|tickets?)|transfer|upgrade|downgrade|renew",
+    "Accounts": r"change|update|reset|sign (me )?(in|out|up)",
+}
+
 # Typing into these and pressing Enter usually sends something.
 MESSAGE_FIELDS = r"message|comment|reply|post|chat|compose|tweet|write"
 
@@ -79,6 +90,19 @@ def check(name, args, elements, last_typed_line="", url=""):
         return "Editing"  # dragging in a sheet/doc moves its content
     if name == "saved_login":
         return "Accounts"  # signs in with the user's saved login: always their Allow
+    if name == "ask_site_bot":
+        # A question is only a question – unless it asks the bot to DO something risky ("cancel my order") or
+        # hands it private data: then the user sees the exact question first.
+        question = str(args.get("question", ""))
+        if _find(PRIVATE_FIELDS, question) or re.search(r"\b\d{4}[ -]?\d{4}[ -]?\d{4}\b", question):
+            return "Private data"
+        if re.match(BOT_ASKING, question, re.I) and not re.search(r"\b(for me|on my behalf)\b", question, re.I):
+            return None  # "How do I cancel my order?" asks how – the bot doesn't do anything
+        # Sentences, not button labels: "cancel MY order" (RISKY_WORDS only knows "cancel order").
+        for category, words in [*RISKY_WORDS.items(), *BOT_ACTS.items()]:
+            if _find(words, question):
+                return category
+        return None
     if name in ("click", "select_option"):
         line = element_line(elements, args.get("element"))
         # A clickable table row only opens its record; its label is the row's cell text ("Payment

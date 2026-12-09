@@ -72,9 +72,12 @@ def chat_line(pages, entries):
     if not found:
         return ""
     known = [str(chat.get("name") or "") for chat in found if chat.get("name") not in (None, "", "chat")]
+    name = "💬 CHAT BOT" + (f"  {known[0]}" if known else "")
+    if any(chat.get("open") for chat in found):  # its button says "Close …": a click would close it
+        return f"{name} (open now – ask_site_bot without element)"
     ids = {i for chat in found for i in chat.get("ids") or []}
     opens = [f'[{e.el["id"]}] "{_label(e.el["text"])}"' for e in entries if e.el["id"] in ids][:2]
-    return "💬 CHAT BOT" + (f"  {known[0]}" if known else "") + (f" – open it: {', '.join(opens)}" if opens else "")
+    return name + (f" – open it: {', '.join(opens)}" if opens else "")
 
 
 def dupes_warning(dupes):

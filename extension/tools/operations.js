@@ -230,7 +230,7 @@ const FRAME_TEXT = 1200; // characters of text read per embedded page
 const elementFrame = new Map(); // element number → frame id (0 = main page)
 
 // In-page functions whose first argument is an element number.
-const ELEMENT_FNS = new Set(["click", "hover", "type", "pointAt", "spotOf", "hoverSpot", "focusCheck", "selectOption", "scrollAt", "describeId", "enterTarget", "leaveCheck"]);
+const ELEMENT_FNS = new Set(["click", "hover", "type", "pointAt", "spotOf", "hoverSpot", "focusCheck", "selectOption", "scrollAt", "describeId", "enterTarget", "leaveCheck", "openSiteBot"]);
 
 // Mozilla Readability 0.6.0 (Apache-2.0, unchanged copies from npm @mozilla/readability): the quick test goes in
 // with content.js; the full reader (90 KB) only when read_article runs.
@@ -515,6 +515,26 @@ export const operations = {
     const tab = await webTab();
     await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: [READABILITY] });
     return callInPage("readArticle", [from, to, whole === true], null, 0);
+  },
+  // Ask the site's own chat bot (content.js askSiteBot). element = the 💬 CHAT BOT line's button: clicked in its own
+  // frame unless the chat is already open. The chat's text box may then be in that frame, the main page, or a chat
+  // company's embedded frame (Intercom, Zendesk…): each is asked in turn, for up to ~4 s while the chat opens.
+  async ask_site_bot({ element = null, question = "" } = {}) {
+    const tab = await webTab();
+    const first = element != null ? elementFrame.get(String(element)) ?? 0 : 0;
+    if (element != null) await callInPage("openSiteBot", [element]);
+    for (let round = 0; round < 8; round++) {
+      const frames = [first, 0, ...(await embeddedPages(tab.id)).map((f) => f.frameId)];
+      for (const frameId of [...new Set(frames)]) {
+        if (await callInPage("chatBoxHere", [], null, frameId).catch(() => false)) {
+          return callInPage("askSiteBot", [question], null, frameId);
+        }
+      }
+      await sleep(500);
+    }
+    throw new Error(element == null
+      ? "No open chat box on this page. Give element = the [n] from the 💬 CHAT BOT line, to open the chat first."
+      : `Clicked [${element}], but no chat box with a place to type appeared. Look at the page: the chat may need a choice first (a menu of topics), or it isn't a chat bot.`);
   },
   // A YouTube video's transcript by numbered parts (content.js readTranscript: opens "Show transcript", reads, closes it).
   read_transcript: ({ from = null, to = null, whole = false } = {}) => callInPage("readTranscript", [from, to, whole === true], null, 0),
