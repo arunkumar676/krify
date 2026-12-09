@@ -15,10 +15,17 @@ BOT_SAID = re.compile(r"\b(chat ?bot|bot|assistant|alexa|rufus|according to)\b",
 BOT_NOTE = "\n(This comes from the site's chat bot – Krify didn't check it on the site.)"
 
 
-def bot_note(text, bot_asked):
+def bot_note(text, state):
     """The site's chat bot answered this task (ask_site_bot) but the answer gives its facts as Krify's own: say so.
-    The rule asks the AI to, and it doesn't always (first real test: Prime's prices as plain facts)."""
-    return text + BOT_NOTE if bot_asked and not BOT_SAID.search(text or "") else text
+    The rule asks the AI to, and it doesn't always (first real test: Prime's prices as plain facts). Not when Krify
+    went to another page afterwards and read the answer's numbers there ("ask the bot, then check the Prime page":
+    ₹399 was checked)."""
+    if not state.bot_asked or BOT_SAID.search(text or ""):
+        return text
+    later = state.seen[state.bot_seen_at:]
+    if state.current_url != state.bot_url and re.search(r"\d{3}", text or "") and not unexplained_numbers(text, later):
+        return text
+    return text + BOT_NOTE
 
 
 def preview(text, limit=160):
@@ -70,7 +77,7 @@ class OutputMixin:
                 text = f"{text}\n⚠️ Krify couldn't confirm these numbers on the pages it read: {', '.join(missing)}"
             if missing := unverified_phrases(text, self.state.seen):
                 text = f"{text}\n⚠️ Krify couldn't confirm these names on the pages it read: {', '.join(missing)}"
-            text = bot_note(text, self.state.bot_asked)
+            text = bot_note(text, self.state)
         self.end_task(kind, text)
         if self.dev_mode and self.trace:
             steps = "\n".join(f"{i}. {t}" for i, t in enumerate(self.trace, 1))

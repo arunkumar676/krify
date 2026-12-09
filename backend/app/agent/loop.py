@@ -49,6 +49,7 @@ from app.tools.ops import (
 )
 from app.verification.changes import change_lines, click_result, opened_site_asked, opened_what_asked, same_page
 from app.verification.article import check_article, note_article_read
+from app.guardrails.site_bot import check_bot_repeat, note_bot_reply
 from app.verification.transcript import check_ask_first, check_transcript, check_transcript_first, note_transcript_read
 from app.verification.claims import check_claims, check_handoff
 from app.verification.facts import WRONG_PAGE, WRONG_PRODUCT, check_facts, missing_models, missing_words
@@ -442,6 +443,10 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     self.messages.append(tool_msg)
                     self.keep_fact(tool_msg)
                     check_progress(self.state, name, False)
+                elif name == "ask_site_bot" and (refusal := check_bot_repeat(self.state, args)):
+                    await self.ui("step", "💬 Already asked the chat bot that – using its reply")
+                    self.messages.append({**tool_msg, "content": refusal})
+                    check_progress(self.state, name, False)
                 elif name == "read_transcript" and (refusal := check_ask_first(self.state)):
                     await self.ui("step", "🎬 Asking YouTube first – cheaper than reading the whole transcript")
                     self.messages.append({**tool_msg, "content": refusal})
@@ -586,8 +591,7 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     # Show the AI the page after the last action, so it can check the result.
                     self.add_with_page(tool_msg, result, page, full=failed)
                     if bot_reply:  # the reply is a fact read (fact check), kept whole like a find_text hit
-                        self.state.bot_asked = True
-                        self.state.seen.append(result)
+                        note_bot_reply(self.state, args.get("question"), result)
                         self.keep_fact(tool_msg, result)
                     if self.state.loop_question:
                         await self.stop_looping()

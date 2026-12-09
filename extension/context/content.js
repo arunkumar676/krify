@@ -1947,7 +1947,8 @@ if (!window.__krify) {
       body = lines.filter((line) => !old.has(line));
     }
     const end = body.findIndex((line) => BOT_END.test(line));
-    return (end >= 0 ? body.slice(0, end) : body).filter((line) => !BOT_NOISE.test(line)).join("\n").trim();
+    return (end >= 0 ? body.slice(0, end) : body).filter((line, i, all) => !BOT_NOISE.test(line) && line !== all[i - 1])
+      .join("\n").trim(); // (a list number shown twice – Amazon's "1." / "1." – once)
   }
 
   // Send what was typed: a button named Send, else Enter in the box; if the box still holds the question after that,

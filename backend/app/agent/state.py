@@ -53,6 +53,9 @@ class TaskState:
     ask_tried: bool = False  # YouTube's Ask (video action ask) was called this task (verification/transcript.py check_ask_first)
     ask_first_nudged: bool = False  # read_transcript before Ask was refused once
     bot_asked: bool = False  # the site's chat bot answered (ask_site_bot) this task: the answer must say so (OutputMixin.finish)
+    bot_questions: list = field(default_factory=list)  # what the bot was asked this task: once each (guardrails/site_bot.py)
+    bot_url: str = ""  # the page it was asked on …
+    bot_seen_at: int = 0  # … and len(seen) after its reply: a number read on another page later was checked there
     transcript_tried: bool = False  # read_transcript was called this task (check_transcript_first)
     transcript_first_nudged: bool = False  # Ask for a task that wants the exact words was refused once
     page_status: str = ""  # the page's own [Status] line as of the last page view
@@ -117,7 +120,7 @@ class TaskState:
         self.article_read, self.article_check_failed = None, False
         self.transcript_read, self.transcript_check_failed = None, False
         self.ask_tried = self.ask_first_nudged = False
-        self.bot_asked = False
+        self.bot_asked, self.bot_questions, self.bot_url, self.bot_seen_at = False, [], "", 0
         self.transcript_tried = self.transcript_first_nudged = False
         self.current_url = ""
         self.scrolls = {}

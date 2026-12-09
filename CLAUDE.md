@@ -468,7 +468,11 @@ lets a question through (`BOT_ASKING`: how/what/do/can I…), but a sentence tha
 number) asks the user first. The loop always shows the page after it (a batch stops), adds the reply to `state.seen` (fact
 check) and keeps it whole (`keep_fact`). `state.bot_asked` makes `finish` add "(This comes from the site's chat bot – Krify didn't
 check it on the site.)" to a `done` that doesn't say so itself (`bot_note`, `BOT_SAID` in `output/answer.py`): the rule asks the
-AI to name the bot, and in the first real test it gave Prime's prices as plain facts. Real test on Amazon: "what can you help me
+AI to name the bot, and in the first real test it gave Prime's prices as plain facts. No note when Krify then went to another
+page and read the answer's numbers there (`bot_url`, `bot_seen_at`: "ask the bot, then check the Prime page"). One question is
+asked once per task (`guardrails/site_bot.py` `check_bot_repeat`, `bot_key` drops "please / now / can you"): in a real run the bot
+said it can't cancel orders and the AI asked again, more firmly, because the plan's done_when wanted the bot to confirm – the
+planner text now says done_when is the bot's reply, whatever it says (replay `site_bot_repeat`). Real test on Amazon: "what can you help me
 with?" 1 action / 11.3k tokens (18.5k with click/type/read), "what does Prime cost?" 7.2k. The planner plans it as one step. `checks/js/site_bot_test.js` (real code, fake
 panels: open once, never the search box, three ways to send, waits past "typing…") and replay scenario `site_bot_kept`.
 

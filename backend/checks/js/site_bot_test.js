@@ -27,7 +27,8 @@ class FakeInput { set value(v) { this._v = v; } get value() { return this._v; } 
 class FakeKey { constructor(type, init) { this.type = type; Object.assign(this, init); } }
 
 const WELCOME = "Rufus\nHi! I'm your shopping assistant. Ask me anything.";
-const ANSWER = "I can help you find products, compare them, track orders and answer questions about Prime.\nJust ask!";
+// (Amazon's ordered lists come out with the number twice: "1." / "1." – it must be once.)
+const ANSWER = "I can help you find products, compare them, track orders and answer questions about Prime.\n1.\n1.\nGo to Your Orders\nJust ask!";
 
 // send: "button" (a "Send message" button), "enter" (Enter sends), "arrow" (only an unnamed arrow next to the box).
 function world({ send = "button", replies = true, open = false } = {}) {
@@ -110,6 +111,7 @@ function load(w) {
   for (const not of ["typing", "Copy", "Was this helpful", "on sale today", "What can you help me with", "Ask me anything"]) {
     assert.ok(!reply.includes(not), `no "${not}" in: ${reply}`);
   }
+  assert.ok(reply.includes("1.\nGo to Your Orders") && !reply.includes("1.\n1."), `a doubled list number once: ${reply}`);
   out.reply = reply;
 
   // ---- already open: no second click (it would close the panel) ----

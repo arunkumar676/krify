@@ -141,12 +141,51 @@ print("ok: replay – the 💬 line sends ask_site_bot, a plain question needs n
 # ---- the answer says the facts came from the bot (the model gave Prime's prices as plain facts) ----
 from app.output.answer import BOT_NOTE, bot_note  # noqa: E402
 
-assert bot_note("Prime costs ₹1,499 a year.", True).endswith(BOT_NOTE)
-assert bot_note("Alexa says Prime costs ₹1,499 a year.", True) == "Alexa says Prime costs ₹1,499 a year."
-assert bot_note("The chat bot replied: …", True) == "The chat bot replied: …"
-assert bot_note("Prime costs ₹1,499 a year.", False) == "Prime costs ₹1,499 a year."
-st = TaskState()
-st.bot_asked = True
+from app.guardrails.site_bot import bot_key, check_bot_repeat, note_bot_reply  # noqa: E402
+
+BOT_REPLY = "The site's chat bot answered (Krify can't check it…):\nPrime Shopping Edition ₹399 a year, Prime ₹1,499."
+
+
+def asked_state():
+    st = TaskState()
+    st.current_url = "https://www.amazon.in/"
+    note_bot_reply(st, "What is the cheapest Prime plan?", BOT_REPLY)
+    return st
+
+
+st = asked_state()
+assert bot_note("Prime costs ₹1,499 a year.", st).endswith(BOT_NOTE), "the bot's number, given as Krify's own"
+assert bot_note("Alexa says Prime costs ₹1,499 a year.", st) == "Alexa says Prime costs ₹1,499 a year."
+assert bot_note("The chat bot replied: …", st) == "The chat bot replied: …"
+assert bot_note("Prime costs ₹1,499 a year.", TaskState()) == "Prime costs ₹1,499 a year.", "no bot asked: no note"
+# The real case: asked the bot, then opened the Prime page and read ₹399 there – checked, no note.
+st.current_url = "https://www.amazon.in/amazonprime"
+st.seen.append("Prime Shopping Edition ₹399 per year | Prime Lite ₹799 per year")
+assert bot_note("The cheapest plan is Prime Shopping Edition at ₹399 per year.", st) == \
+    "The cheapest plan is Prime Shopping Edition at ₹399 per year."
+assert bot_note("Prime is ₹1,499 per year.", st).endswith(BOT_NOTE), "a number only the bot gave still gets the note"
+st2 = asked_state()  # still on the page it was asked on: its open panel shows the reply – not a check
+st2.seen.append("Alexa panel: Prime Shopping Edition ₹399 a year")
+assert bot_note("The cheapest is ₹399 a year.", st2).endswith(BOT_NOTE)
 st.start("a new task", continuing=False)
-assert not st.bot_asked, "a new task starts without the bot's answer"
-print("ok: an answer from the bot that doesn't say so gets a note; a new task starts clean")
+assert not st.bot_asked and not st.bot_questions, "a new task starts without the bot's answer"
+print("ok: the bot's facts given as Krify's own get a note – not when another page showed the same numbers")
+
+# ---- one question, asked once: the real run asked "Please cancel my last order" twice, then "…now" ----
+assert bot_key("Please cancel my last order") == bot_key("Cancel my last order now!") == bot_key("can you cancel my last order")
+assert bot_key("How do I cancel an order?") != bot_key("Please cancel my last order")
+st = TaskState()
+note_bot_reply(st, "Please cancel my last order", "The site's chat bot answered …: I'm unable to cancel orders.")
+assert "NOT asked again" in check_bot_repeat(st, {"question": "Cancel my last order now"})
+assert check_bot_repeat(st, {"question": "How do I return an item?"}) is None, "a different question is fine"
+print("ok: the same question to the bot (even pushed harder: 'please', 'now', 'can you') is refused the second time")
+
+# ---- the real loop (replay): the pushier repeat is refused – no browser call, no second Allow/Block ----
+rep = subprocess.run([sys.executable, "-m", "checks.replay", "site_bot_repeat"], capture_output=True, text=True, encoding="utf-8",
+                     env={**os.environ, "PYTHONUTF8": "1"}, cwd=str(Path(__file__).parent.parent), timeout=120)
+assert rep.returncode == 0, rep.stderr[-2000:]
+asks = [line for line in rep.stdout.splitlines() if line.startswith('[site_bot_repeat] browser: ["ask_site_bot"')]
+confirms = [line for line in rep.stdout.splitlines() if line.startswith("[site_bot_repeat] confirm: ")]
+assert len(asks) == 1 and len(confirms) == 1, (asks, confirms)
+assert "Already asked the chat bot that" in rep.stdout
+print("ok: replay – 'cancel my last order' asks Allow/Block once; 'Cancel my last order now' is refused without a browser call")
