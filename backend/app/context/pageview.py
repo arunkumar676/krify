@@ -67,7 +67,7 @@ class _Entry:
 
 def chat_line(pages, entries):
     """The site's own chat bot (content.js chatWidget, from the page or a widget's own frame) → one line,
-    '💬 CHAT BOT  Intercom – open it: [42] "Open chat"', or "" if the page has none."""
+    '💬 CHAT BOT  Intercom – its button: [42] "Open chat" (ask_site_bot opens it itself)', or "" if the page has none."""
     found = [chat for page in pages if isinstance(chat := (page.get("page") or {}).get("chat"), dict)]
     if not found:
         return ""
@@ -77,7 +77,8 @@ def chat_line(pages, entries):
         return f"{name} (open now – ask_site_bot without element)"
     ids = {i for chat in found for i in chat.get("ids") or []}
     opens = [f'[{e.el["id"]}] "{_label(e.el["text"])}"' for e in entries if e.el["id"] in ids][:2]
-    return name + (f" – open it: {', '.join(opens)}" if opens else "")
+    # Not "open it: [n]": the planner read that as a click to plan first (4 extra steps in a real run).
+    return name + (f" – its button: {', '.join(opens)} (ask_site_bot opens it itself)" if opens else "")
 
 
 def dupes_warning(dupes):
@@ -880,7 +881,11 @@ def render(model, focus=""):
     popups, regions = [], {}
     for key, group in ordered:
         sec = sections[key]
-        if POPUP_KINDS & set(sec.get("kinds") or ()):
+        # A "dialog" whose elements are all off to the side is a closed slide-in menu parked off-screen (Amazon's
+        # "☰ All" menu: only its "Close menu" button), not an open pop-up – called one, it covered the page and every
+        # plan started with "Close the pop-up". It is listed as an ordinary part of the page.
+        parked = bool(group) and all(e.el.get("pos") == 2 for e in group)
+        if POPUP_KINDS & set(sec.get("kinds") or ()) and not parked:
             popups.append((key, group))
         else:
             region = _region(sec, key[0], width)

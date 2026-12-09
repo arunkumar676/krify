@@ -30,7 +30,7 @@ assert "CHAT BOT" not in view(""), 'chat "" (none found): no line'
 print("ok: no chat bot, no line")
 
 text = view({"name": "Intercom", "ids": [first["id"]]})
-assert f'💬 CHAT BOT  Intercom – open it: [{first["id"]}] "{label}"' in text, text[:600]
+assert f'💬 CHAT BOT  Intercom – its button: [{first["id"]}] "{label}" (ask_site_bot opens it itself)' in text, text[:600]
 print("ok: a known company with its open button")
 
 text = view({"name": "chat", "ids": []})
@@ -40,7 +40,7 @@ print("ok: an unknown chat with no button")
 
 # The page knows only a floating "chat" button; the widget's own frame knows the company.
 text = view({"name": "chat", "ids": [first["id"]]}, {"name": "Zendesk", "ids": []})
-assert f'💬 CHAT BOT  Zendesk – open it: [{first["id"]}]' in text, text[:600]
+assert f'💬 CHAT BOT  Zendesk – its button: [{first["id"]}]' in text, text[:600]
 assert text.count("CHAT BOT") == 1
 print("ok: the page's button and the frame's company make one line")
 
@@ -66,7 +66,7 @@ else:
     # What content.js reports for Amazon becomes the line the AI reads.
     model = copy.deepcopy(base)
     model["pages"][0]["page"]["chat"] = {"name": out["amazon"]["name"], "ids": [first["id"]]}
-    assert f'💬 CHAT BOT  Amazon Alexa – open it: [{first["id"]}]' in pageview.render(model).text
+    assert f'💬 CHAT BOT  Amazon Alexa – its button: [{first["id"]}]' in pageview.render(model).text
     model["pages"][0]["page"]["chat"] = {"name": "Amazon Alexa", "ids": [], "open": True}
     assert "💬 CHAT BOT  Amazon Alexa (open now – ask_site_bot without element)" in pageview.render(model).text
     print("ok: content.js finds Amazon's Rufus/Alexa button (not floating), floating bubbles, chat companies' frames; "
@@ -189,3 +189,23 @@ confirms = [line for line in rep.stdout.splitlines() if line.startswith("[site_b
 assert len(asks) == 1 and len(confirms) == 1, (asks, confirms)
 assert "Already asked the chat bot that" in rep.stdout
 print("ok: replay – 'cancel my last order' asks Allow/Block once; 'Cancel my last order now' is refused without a browser call")
+
+# ---- the planner is told ask_site_bot opens the chat (a real plan clicked "Close menu", searched "CHAT BOT", clicked open) ----
+from app.context.understand import PLANNER_PROMPT as PLANNER  # noqa: E402
+
+assert "never plan clicking the chat's button" in PLANNER and "Krify's own label" in PLANNER
+print("ok: the planner plans the bot as one step – no clicking its button, closing menus or searching for 'CHAT BOT'")
+
+# ---- a closed slide-in menu parked off-screen is not a pop-up (Amazon's "☰ All" menu: every bot plan began "Close the
+#      pop-up", Krify clicked "Close menu" and the page reloaded) ----
+model = copy.deepcopy(base)
+page0 = model["pages"][0]
+page0["sections"].append({"name": "Dialog", "kind": "dialog", "kinds": ["dialog"], "modal": True})
+page0["elements"].append({"id": 990, "text": 'button "Close menu"', "states": [], "hint": "", "col": "", "pos": 2,
+                          "s": len(page0["sections"]) - 1, "c": -1})
+text = pageview.render(model).text
+assert "POP-UP" not in text and "behind the pop-up" not in text, text[:800]
+assert '[990] button "Close menu"' in text, "still listed, as an ordinary off-to-the-side element"
+real = json.load(open("fixtures/login_dialog.json", encoding="utf-8"))
+assert "🔲 POP-UP (covers the page" in pageview.render(real).text, "a real sign-in dialog on screen is still a pop-up"
+print("ok: a dialog parked off to the side is not a pop-up covering the page; a real one on screen still is")

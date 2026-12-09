@@ -395,7 +395,8 @@ such as product tiles or table rows, with title/price/rating/badges) and element
 states such as disabled/required/invalid/expanded, `aria-describedby` hints, table column). On-screen
 elements are collected first, then the rest, up to a cap and a time limit. `backend/app/context/pageview.py`
 decides what the AI sees, in design order: open pop-ups first (🔲; behind a modal the page is one line per
-part), then the page's parts as laid out (┌ TOP BAR, NAV, LEFT SIDEBAR/SIDEBAR, MAIN, RIGHT COLUMN, EMBEDDED PAGE,
+part; a "dialog" whose elements are all off to the side is a closed slide-in menu, e.g. Amazon's "☰ All" with only "Close
+menu", and is listed as an ordinary part – as a pop-up it "covered the page" and plans began "Close the pop-up"), then the page's parts as laid out (┌ TOP BAR, NAV, LEFT SIDEBAR/SIDEBAR, MAIN, RIGHT COLUMN, EMBEDDED PAGE,
 FOOTER – `_region()`, from landmarks plus each section's `box` and the page `width` sent by content.js), a
 `⚠ ALERTS` line for the site's own messages, and every element in one shape, `[n] role "label" = "value" (states)`
 (`_tidy()`/`_states()`); `clean_page_text()` drops what the view already says from Unrestricted mode's
@@ -448,7 +449,7 @@ assistant", "Open Rufus panel" – next to Amazon's search box, not in a corner)
 name (`CHAT_LABEL`: "Chat", "Need help?", "Support"). Links never count (Amazon's "Echo & Alexa" menu link), nor the open
 panel's own buttons (`CHAT_PANEL_BUTTON`: close / overflow menu / feedback – Amazon names them all "…rufus…" in its code, and
 "Alexa overflow menu" was once taken as the chat's button). A widget's own frame reports itself. `pageview.py` shows one line,
-`💬 CHAT BOT  Amazon Alexa – open it: [23] "Open Alexa panel"`, or `(open now – ask_site_bot without element)` when the chat's
+`💬 CHAT BOT  Amazon Alexa – its button: [23] "Open Alexa panel" (ask_site_bot opens it itself)` (not "open it:" – the planner then planned the click as a step), or `(open now – ask_site_bot without element)` when the chat's
 button says "Close …" / aria-expanded (a click would close it). First real test
 (Amazon, "open the chat bot and ask what it can help with"): without the line Krify searched for "Ask Alexa" for 25 steps (118k
 tokens); with it, 3 steps (18.5k). `checks/chat_check.py` (the line) + `checks/js/chat_test.js` (the real detection code on
