@@ -128,8 +128,13 @@ def form_lines(form, full=False):
     if not form.get("marks"):
         filled = [f for f in fields if f.get("filled")]
         done = f" Filled: {', '.join(_field(f) for f in filled[:cap_required])}." if filled else ""
+        # The empty ones too: without them the AI didn't know IRCTC's From/To boxes were part of the search form.
+        empty = [f for f in fields if not f.get("filled")]
+        names = ", ".join(f"{f.get('label') or '(no label)'} [{f['id']}]" for f in empty[:cap_optional])
+        extra = f" (+{len(empty) - cap_optional} more)" if cap_optional and len(empty) > cap_optional else ""
+        rest = f" Empty: {names}{extra}." if empty else ""
         return [f"[Form{name}] It marks no fields as required: fill what the user gave; after saving, "
-                f"read ⚠ ALERTS for anything missing.{done}"]
+                f"read ⚠ ALERTS for anything missing.{done}{rest}"]
     required = [f for f in fields if f.get("required")]
     optional = [f for f in fields if not f.get("required")]
     more = f" (+{len(required) - cap_required} more)" if cap_required and len(required) > cap_required else ""

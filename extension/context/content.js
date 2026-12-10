@@ -370,11 +370,23 @@ if (!window.__krify) {
     return "";
   }
 
+  // A site's aria-label that is a bug, not a name: HTML markup, a framework error ("SafeValue must use [property]=binding"
+  // on IRCTC's language buttons, so "हिंदी" and "English" both got the same 400-character name), "undefined", or a long
+  // paragraph on an element whose own text is short. Then the visible text names it.
+  const JUNK_LABEL = /<\/?[a-z][^>]*>|SafeValue must use|\[object Object\]|^\s*(undefined|null|NaN)\s*$/i;
+  function ariaLabel(el) {
+    const label = el.getAttribute("aria-label");
+    if (!label) return "";
+    const own = (el.innerText || "").trim();
+    if (JUNK_LABEL.test(label) || (label.length > 120 && own && own.length <= 40)) return "";
+    return label;
+  }
+
   function labelOf(el) {
-    if (isClickableRow(el)) return el.getAttribute("aria-label") ? keep(el.getAttribute("aria-label"), 80) : rowLabel(el);
+    if (isClickableRow(el)) return ariaLabel(el) ? keep(ariaLabel(el), 80) : rowLabel(el);
     return keep(
       textOfIds(el, "aria-labelledby") ||
-      el.getAttribute("aria-label") ||
+      ariaLabel(el) ||
       (el.labels && el.labels[0] && el.labels[0].innerText) ||
       el.innerText ||
       (getComputedStyle(el).visibility === "hidden" ? el.textContent : "") || // hidden until hover: innerText is empty

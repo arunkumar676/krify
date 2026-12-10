@@ -25,6 +25,15 @@ ALREADY_SUBMITTED = ('Not filled: you already submitted "{}" with these same val
                      "error, so submitting it again would send it twice. Report the result with done (say what the page "
                      "showed – or that it showed no confirmation message), or ask_user if the user has to decide.")
 FIELD_ROLE = re.compile(r"^(input|textarea|select|dropdown|clickable|combobox|checkbox|radio)\b")
+# A date value, and a box that takes one (by its type or its words: IRCTC's "DD/MM/YYYY", "Journey date") → set_date.
+ISO_DATE = re.compile(r"^\s*\d{4}-\d{1,2}-\d{1,2}\s*$")
+DATE_WORDS = re.compile(r"\b(dates?|datetime|dd\s*/\s*mm|mm\s*/\s*dd|yyyy|calendar|check-?in|check-?out|departure|"
+                        r"depart on|return on|journey|dob|birth)\b", re.I)
+# A text box that opens a list as you type (IRCTC's From/To stations, cities, airports) → type with choose.
+SUGGESTS = re.compile(r"opens (menu|list)|menu▸|list▸|\bcombobox\b|autocomplete", re.I)
+# A submit button that searches: the results are what the task wants, so it never ends the task by itself.
+SEARCH_BUTTON = re.compile(r"\b(search|find|show|check availability|look ?up|go)\b", re.I)
+NO_LIST = "no suggestion list appeared"
 
 
 def _norm(text):
@@ -84,9 +93,18 @@ def is_checked(state, element_id):
     return "(checked)" in line
 
 
-def step_for(state, element_id, field, kind, value):
-    """The action that puts `value` into the field → (op, args) or (None, reason it can't be done)."""
+def step_for(state, element_id, field, kind, value, choose=""):
+    """The action that puts `value` into the field → (op, args) or (None, reason it can't be done).
+    A date box with a YYYY-MM-DD value → set_date; a text box that opens a suggestion list → type with choose
+    (the AI's `choose`, else the value itself)."""
     label = element_label(state.elements, element_id) or (field or {}).get("label", "")
+    # The flat line has no states; the page view's line has "(menu▸)" for a box that opens a list.
+    shown = re.search(rf"^\s*\[{element_id}\] .*$", state.view_text or "", re.M)
+    line = f"{safety.element_line(state.elements, element_id)} {shown.group(0) if shown else ''}"
+    if ISO_DATE.match(value) and kind in ("date", "text") and (kind == "date" or DATE_WORDS.search(f"{label} {line}")):
+        return "set_date", {"element": element_id, "label": label, "date": value.strip()}
+    if kind == "text" and (choose or SUGGESTS.search(line)):
+        return "type", {"element": element_id, "label": label, "text": value, "choose": choose or value}
     if kind == "file":
         return None, "a file upload – you have to choose the file yourself"
     if kind == "dropdown":

@@ -73,6 +73,15 @@
   irctc();
   out.plain = await attempt(async () => k.type(await idOf("#from"), "Kaikalur", false));
 
+  // F. IRCTC's language pop-up: both buttons carry the same junk aria-label (an Angular error with HTML in it) – the
+  //    names must come from their own text. A normal aria-label still wins.
+  const JUNK = 'Confirmation. SafeValue must use [property]=binding: <body><h1 style="font-size: 24px;">Welcome to IRCTC</h1>' +
+    '<p>Please select your preferred language.</p></body> (see http://g.co/ng/security#xss). Only Aadhaar-verified users can book tatkal tickets.';
+  document.body.innerHTML = `<div role="dialog"><p>Please select your preferred language.</p>
+    <button type="submit" aria-label='${JUNK}'>हिंदी</button><button type="submit" aria-label='${JUNK}'>English</button>
+    <button aria-label="Close dialog">×</button></div>`;
+  out.junk_names = (await k.getPageModel()).elements.map((e) => e.text);
+
   document.body.innerHTML = "";
   const pre = document.createElement("pre");
   pre.id = "result";

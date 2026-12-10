@@ -1,0 +1,128 @@
+{
+ "full": false,
+ "pages": [
+  {
+   "frame": "",
+   "page": {
+    "type": "page",
+    "h1": "Welcome to IRCTC",
+    "results": "",
+    "scrollY": 0,
+    "scrollMax": 0
+   },
+   "status": "",
+   "focused": null,
+   "popup": true,
+   "partial": false,
+   "sections": [
+    {
+     "name": "Dialog \"Alert\"",
+     "kind": "dialog",
+     "kinds": [
+      "dialog"
+     ],
+     "modal": true
+    },
+    {
+     "name": "Main › \"Book Ticket\"",
+     "kind": "main",
+     "kinds": [
+      "main"
+     ],
+     "modal": false
+    }
+   ],
+   "cards": [],
+   "texts": [
+    {
+     "t": "Welcome to IRCTC",
+     "s": 0,
+     "c": -1,
+     "pos": 0,
+     "y": 100,
+     "x": 300,
+     "k": [
+      [
+       100,
+       300
+      ]
+     ]
+    },
+    {
+     "t": "कृपया अपनी पसंदीदा भाषा का चयन करें",
+     "s": 0,
+     "c": -1,
+     "pos": 0,
+     "y": 140,
+     "x": 300,
+     "k": [
+      [
+       140,
+       300
+      ]
+     ]
+    },
+    {
+     "t": "Please select your preferred language.",
+     "s": 0,
+     "c": -1,
+     "pos": 0,
+     "y": 170,
+     "x": 300,
+     "k": [
+      [
+       170,
+       300
+      ]
+     ]
+    }
+   ],
+   "elements": [
+    {
+     "id": 1,
+     "text": "button submit \"हिंदी\"",
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "s": 0,
+     "c": -1
+    },
+    {
+     "id": 2,
+     "text": "button submit \"English\"",
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "s": 0,
+     "c": -1
+    },
+    {
+     "id": 5,
+     "text": "input text \"Enter From station. Input is Mandatory.\" (empty)",
+     "states": [
+      "collapsed",
+      "opens menu"
+     ],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "s": 1,
+     "c": -1
+    },
+    {
+     "id": 12,
+     "text": "button submit \"Search Trains\"",
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "s": 1,
+     "c": -1
+    }
+   ],
+   "count": 4
+  }
+ ]
+}

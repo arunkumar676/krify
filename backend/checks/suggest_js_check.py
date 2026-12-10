@@ -60,3 +60,9 @@ assert out["indigo_value"] == "RJA"
 refused("no_list", "no suggestion list appeared")
 ok("plain", 'Typed "Kaikalur" into [1]')
 assert out["plain"]["value"] == 'Typed "Kaikalur" into [1]', "without choose, type is unchanged"
+names = " | ".join(out["junk_names"])
+assert 'button "हिंदी"' in names and 'button "English"' in names, names  # own text, not the junk label
+assert "SafeValue" not in names and "Aadhaar" not in names, names
+assert '"Close dialog"' in names, names  # a real aria-label still names its button
+print("ok junk_aria_label")
+

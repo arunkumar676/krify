@@ -1,0 +1,140 @@
+{
+ "full": false,
+ "pages": [
+  {
+   "page": {
+    "type": "page",
+    "h1": "Book Ticket",
+    "results": "",
+    "scrollY": 0,
+    "scrollMax": 0
+   },
+   "status": "",
+   "form": {
+    "name": "",
+    "marks": false,
+    "fields": [
+     {
+      "id": 5,
+      "label": "Enter From station. Input is Mandatory.",
+      "required": false,
+      "optional": false,
+      "filled": false,
+      "value": "",
+      "disabled": false,
+      "error": "",
+      "kind": "text"
+     },
+     {
+      "id": 6,
+      "label": "Enter To station. Input is Mandatory.",
+      "required": false,
+      "optional": false,
+      "filled": false,
+      "value": "",
+      "disabled": false,
+      "error": "",
+      "kind": "text"
+     },
+     {
+      "id": 7,
+      "label": "DD/MM/YYYY *",
+      "required": false,
+      "optional": false,
+      "filled": true,
+      "value": "10/12/2026",
+      "disabled": false,
+      "error": "",
+      "kind": "text"
+     }
+    ],
+    "submits": [
+     12
+    ]
+   },
+   "focused": null,
+   "popup": false,
+   "partial": false,
+   "sections": [
+    {
+     "name": "\"Book Ticket\"",
+     "kind": "page",
+     "kinds": [],
+     "modal": false,
+     "list": false
+    }
+   ],
+   "cards": [],
+   "elements": [
+    {
+     "id": 1,
+     "text": "button \"Explore beta now\"",
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "s": 0,
+     "c": -1
+    },
+    {
+     "id": 5,
+     "text": "input text \"Enter From station. Input is Mandatory.\" (empty)",
+     "states": [
+      "collapsed",
+      "opens menu"
+     ],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "s": 0,
+     "c": -1
+    },
+    {
+     "id": 6,
+     "text": "input text \"Enter To station. Input is Mandatory.\" (empty)",
+     "states": [
+      "collapsed",
+      "opens menu"
+     ],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "s": 0,
+     "c": -1
+    },
+    {
+     "id": 7,
+     "text": "input text \"DD/MM/YYYY *\" (value: \"10/12/2026\")",
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "s": 0,
+     "c": -1
+    },
+    {
+     "id": 8,
+     "text": "dropdown \"All Classes\"",
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "s": 0,
+     "c": -1
+    },
+    {
+     "id": 12,
+     "text": "button submit \"Search Trains\"",
+     "states": [],
+     "hint": "",
+     "col": "",
+     "pos": 0,
+     "s": 0,
+     "c": -1
+    }
+   ],
+   "count": 6,
+   "frame": ""
+  }
+ ]
+}

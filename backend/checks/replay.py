@@ -202,6 +202,15 @@ def pages():
         # Amazon with its chat bot (content.js chatWidget): the view gets a 💬 CHAT BOT line pointing at [1].
         "shopbot": {"url": "https://www.amazon.in/s?k=wireless+mouse", "title": "Amazon.in : wireless mouse",
                     "model": with_chat(fixture("amazon_search")), "text": SHOP_TEXT},
+        # IRCTC's search (no required marks): From/To boxes that open a suggestion list, a DD/MM/YYYY box, Search Trains.
+        "trains": {"url": "https://www.irctc.co.in/nget/train-search", "title": "IRCTC Next Generation eTicketing System",
+                   "model": fixture("train_search"), "text": "Book Ticket. From. To. DD/MM/YYYY."},
+        "trainlist": {"url": "https://www.irctc.co.in/nget/booking/train-list", "title": "IRCTC Next Generation eTicketing System",
+                      "model": fixture("amazon_search"), "text": "9 Results for SAMALKOT JN. KAIKALUR | Thu, 24 Dec 2026. "
+                      "17210 SESHADRI EXP 17:40. 12775 COCANADA SF EXP 20:40."},
+        # IRCTC's first visit: a pop-up asks for the site's language (buttons हिंदी / English).
+        "langpop": {"url": "https://www.irctc.co.in/nget/train-search", "title": "IRCTC Next Generation eTicketing System",
+                    "model": fixture("language_popup"), "text": "Welcome to IRCTC. Please select your preferred language."},
         "sheet": {"url": "https://docs.google.com/spreadsheets/d/abc/edit#gid=0", "title": "Students - Google Sheets",
                   "model": fixture("clickable_rows"), "text": "", "csv": CSV},
     }
@@ -615,6 +624,64 @@ def type_choose_suggestion():
         tool("type", element=2, label="Enter Activity subject here....", text="Samarlakot", choose="Samarlakot"),
         tool("type", element=2, label="Enter Activity subject here....", text="Samalkot", choose="SAMALKOT JN - SLO"),
         tool("done", summary="Chose SAMALKOT JN - SLO."),
+    ])
+
+
+STATIONS = {"SAMALKOT JN": "SAMALKOT JN. - SLO (KAKINADA PORT)", "KAIKALUR": "KAIKALUR - KKLR"}
+
+
+def station_box(browser, args):
+    """IRCTC's boxes on the fake page: a chosen suggestion / a set date really shows in the [Form] checklist."""
+    form = browser.page["model"]["pages"][0]["form"]
+    n = args.get("element")
+    if "date" in args:
+        shown, result = "24/12/2026", 'Set [7] "DD/MM/YYYY *" to 24 Dec 2026 – the field now shows "24/12/2026".'
+    else:
+        shown = next((v for k, v in STATIONS.items() if k.lower().startswith(str(args.get("choose")).lower()[:6])), "")
+        result = f'Typed "{args.get("text")}" into [{n}] and chose "{shown}" – the box now shows "{shown}".'
+    for f in form["fields"]:
+        if f["id"] == n:
+            f.update(filled=True, value=shown)
+    return result
+
+
+@scenario
+def fill_form_search_trains():
+    # IRCTC in ONE fill_form: the From/To boxes open suggestion lists → type with choose (the value, or the AI's choose);
+    # the DD/MM/YYYY box gets set_date; then "Search Trains". A search is never the end by itself: the AI reads the
+    # results and answers (the real run took 4 AI requests for these steps).
+    return Scenario("fill_form_search_trains", "trains",
+                    ["fill the From, To and date boxes: samalkot to kaikalur on 24 december, search, and tell me the trains after 5 pm"],
+                    plans=[""], moves={("click", 12): "trainlist"}, handlers={
+                        "type": lambda browser, args: station_box(browser, args),
+                        "set_date": lambda browser, args: station_box(browser, args)},
+                    replies=[
+        tool("fill_form", fields=[{"field": "From station", "value": "Samalkot", "choose": "SAMALKOT JN"},
+                                  {"field": "To station", "value": "Kaikalur"},
+                                  {"field": "DD/MM/YYYY", "value": "2026-12-24"}], submit="Search Trains"),
+        tool("read_text", scope="page"),
+        tool("done", summary="Trains after 5 pm: 17210 SESHADRI EXP at 17:40 and 12775 COCANADA SF EXP at 20:40."),
+    ])
+
+
+@scenario
+def language_popup_asks():
+    # The site asks for a language and the task names none: Krify asks the user in code (no AI call), with the pop-up's
+    # own buttons as the choices; the answer continues the task and the AI clicks it.
+    return Scenario("language_popup_asks", "langpop", ["search trains from samalkot to kaikalur", "English"],
+                    plans=[""], moves={("click", 2): "trains"}, replies=[
+        tool("click", element=2, label="English"),
+        tool("done", summary="The train search form is open."),
+    ])
+
+
+@scenario
+def language_popup_named():
+    # The task says which language: no question to the user – the AI clicks it as told.
+    return Scenario("language_popup_named", "langpop", ["search trains from samalkot to kaikalur, choose english if asked"],
+                    plans=[""], moves={("click", 2): "trains"}, replies=[
+        tool("click", element=2, label="English"),
+        tool("done", summary="The train search form is open."),
     ])
 
 

@@ -28,6 +28,8 @@ from app.tools.form_fill import (
     WAIT_SECONDS,
     WAIT_TRIES,
     after_submit,
+    NO_LIST,
+    SEARCH_BUTTON,
     find_field,
     form_errors,
     form_fields,
@@ -256,7 +258,10 @@ class ToolsMixin:
             if field and field.get("disabled"):
                 entry["error"] = "still disabled (it opens after an earlier field is chosen)"
                 continue
-            op, step = step_for(self.state, entry["id"], field, entry["kind"], value)
+            choose = str(item.get("choose") or "").strip()
+            op, step = step_for(self.state, entry["id"], field, entry["kind"], value, choose)
+            if op == "set_date":
+                entry["kind"] = "date"  # the field shows it in the site's own format (24/12/2026): set_date checked it
             if op is None:
                 entry["error"] = step
                 continue
@@ -268,8 +273,10 @@ class ToolsMixin:
                 stopped = f"Stopped at {name}: blocked by the user – the fields after it were not filled."
                 break
             if status != "ok" or result.startswith("Error"):
-                entry["error"] = result[:300]
-                continue
+                # The box only looked like a suggestion box (no list came): the value is typed in – the check decides.
+                if not (op == "type" and step.get("choose") and not choose and NO_LIST in result):
+                    entry["error"] = result[:300]
+                    continue
             ran += 1
             entry["ran"] = True
 
@@ -333,7 +340,9 @@ class ToolsMixin:
                         self.state.submitted.add(submit_key(before_url, before_form, items))
                     if diff := change_lines(self.state.page_changes):
                         result = f"{result}\n{diff}"
-                    if verdict in ("ok", "cleared") and args.get("then_done", True) is not False:
+                    # A search ("Search Trains") shows results the task asked about: never the end by itself.
+                    ends = args.get("then_done", not SEARCH_BUTTON.search(label or "")) is not False
+                    if verdict in ("ok", "cleared") and ends:
                         name = (before_form or {}).get("name") or label
                         count = f'{len(outcome)} field{"s" if len(outcome) != 1 else ""}'
                         if verdict == "ok":

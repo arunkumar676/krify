@@ -257,6 +257,14 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   (yet)" after 16 ms; if no text can be read at all it clicks "Show transcript". `TRANSCRIPT_WHOLE` is 9,000 characters: 12,000 still made a first read exceed Groq's
   8k-tokens-a-minute limit. `checks/js/ask_test.js` runs the real
   code on a fake panel; the selectors themselves were tested on one real video only.
+- **A pop-up asking for the site's language is the user's choice** (`guardrails/choices.py`, `language_question`): when an
+  open pop-up (🔲) asks to select/choose a language and the task names none, Krify asks the user in code (no AI call, once per
+  task, `state.choice_asked`) with the pop-up's own buttons as `- choice` lines; the answer continues the task. A task that
+  names one ("always choose English") lets the AI click it. Real run (IRCTC): both buttons had the same junk `aria-label` – an
+  Angular "SafeValue must use [property]=binding: <body>…" error mentioning Aadhaar – so the AI saw two identical buttons,
+  hunted for "English" ~10 steps and got a "Private data" Allow/Block. `ariaLabel()` in `content.js` now ignores an aria-label
+  with HTML / framework errors / "undefined", or a long one on a short-text element. Replays `language_popup_asks`,
+  `language_popup_named`; `checks/suggest_js_check.py` (junk label).
 - **Suggestion boxes in one call (`type` with `choose`)** – `chooseSuggestion` in `content.js`: for a box that lists
   suggestions as you type (IRCTC From/To stations, IndiGo cities, addresses), `type` notes what was on the page, types, waits
   up to ~4 s for the list (from the server; a key-event nudge for boxes that ignore `input`), clicks the best match
@@ -286,6 +294,12 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   A form already submitted with the same values (`state.submitted`, `submit_key`) is refused a second time unless the first
   was reported `failed` – so an unclear result can't send it twice; different values (a second record) are fine.
   Anything else goes back to the AI as one ✓/✗ report plus the page. The planner plans a form as one step (`understand.py`).
+  Search forms too (`step_for` in `form_fill.py`): a YYYY-MM-DD value in a date box (by type or words: "DD/MM/YYYY",
+  "journey date") goes through `set_date`; a text box that opens a list (`(menu▸)` in the page view – the flat line has
+  no states) through `type` with `choose` (the item's `choose`, else its value; "no suggestion list appeared" keeps the
+  typed text); a submit button that searches (`SEARCH_BUTTON`: Search / Find / Show…) never ends the task by itself. A
+  form that marks nothing required lists its empty fields too ("Empty: …" – IRCTC's From/To were invisible before).
+  Replay `fill_form_search_trains` (fixture `train_search.json`).
 - **Answer format**: the prompt and the `done` tool ask for a one-line answer, then 3+ items as
   `- item` / `1. item` lines; `formatText()` in `sidepanel.js` (escape first) renders those as lists.
 - **Plan approval**: the planner (`make_plan`) always writes a plan, but the user only has to approve it when

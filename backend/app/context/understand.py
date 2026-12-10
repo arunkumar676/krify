@@ -47,10 +47,11 @@ Reply with ONLY this JSON, nothing else:
   Filling a form: ONE step for all its fields and the submit, e.g. "Fill Full Name, Email and Phone with
   fill_form and submit" (missing values: a step before it to ask the user for all of them at once) – never
   one step per field.
-  A box that suggests as you type (From/To station, city, airport): ONE step per box, e.g. "Type Kaikalur in To and
-  choose KAIKALUR from its suggestions" – never typing, then looking, then clicking as separate steps.
-  A date (journey/travel/check-in date, a calendar): ONE step with the full date, e.g. "Set the journey date to
-  24 Dec 2026" (no year given = the next one from today) – never opening the calendar or clicking its days or arrows.
+  A search form (From/To stations or cities, a date, then Search) is a form too: ONE step, e.g. "Fill From = Samalkot,
+  To = Kaikalur, date = 2026-12-24 with fill_form and click Search Trains" – its suggestion boxes and calendar are
+  filled by that step (no year given = the next one from today). Outside a form: a box that suggests as you type is
+  one step ("Type Kaikalur in To and choose KAIKALUR"), a date one step ("Set the journey date to 24 Dec 2026") –
+  never opening the calendar, clicking its days or arrows, or typing then clicking a suggestion as separate steps.
 - done_when: how to tell the task is finished, as something visible (e.g. "both prices are noted from
   real pages"). Going to / opening a page: just that page being open (its title or URL, or its menu item
   marked current/selected) – don't require content you only assume that page has.

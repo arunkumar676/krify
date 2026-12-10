@@ -14,6 +14,7 @@ from app.context.prompt import page_topics, system_prompt, task_topics, today_li
 from app.context.sites import is_sheet
 from app.context.view import ContextMixin
 from app.guardrails import safety
+from app.guardrails.choices import language_question
 from app.guardrails.forms import form_not_sent
 from app.guardrails.login import check_login_wall, check_password_ask, is_login_ask, needs_sign_in
 from app.guardrails.permission import PLAN_NOT_APPROVED, GuardrailsMixin
@@ -325,6 +326,12 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                 self.tool_groups |= added
                 self.refresh_system()
                 await self.ui("step", f"🧰 Tools added for this page: {', '.join(sorted(added))}")
+            if (question := language_question(self.state)) is not None:  # the user's choice, asked in code
+                self.state.choice_asked = True
+                await self.ui("step", "🌐 The site asks which language to use – asking you")
+                self.messages.append({"role": "assistant", "content": question})
+                await self.finish("ask", question)
+                return
             if (first := bot_first_args(self.state, task_groups(self.state.task_text))) is not None:
                 page = await self.ask_bot_first(first) or page
             tools = tools_for(self.tool_groups)

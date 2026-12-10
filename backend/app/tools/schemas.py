@@ -80,9 +80,10 @@ TOOLS = [
           {"steps": {"type": "array", "items": {"type": "object"}}},
           ["steps"]),
     _tool("fill_form", "Fill a whole form in ONE call once you have every value: Krify fills each field (text, "
-          "dropdown, checkbox/radio), checks them all, and only if all is right clicks submit – you hear back only "
-          "if something is wrong. field = its name as in [Form].",
-          {"fields": {"type": "array", "items": {"type": "object", "properties": {"field": TEXT, "value": TEXT},
+          "dropdown, checkbox/radio, date = YYYY-MM-DD via its calendar, a box with suggestions picks one), checks them "
+          "all, and only if all is right clicks submit – you hear back only if something is wrong. field = its name as in "
+          "[Form]; choose = the suggestion to pick, if it differs from value.",
+          {"fields": {"type": "array", "items": {"type": "object", "properties": {"field": TEXT, "value": TEXT, "choose": TEXT},
                                                   "required": ["field", "value"]}},
            "submit": {"type": "string", "description": "Its submit button's text (e.g. \"Save Activity\"); omit to fill only"},
            "then_done": {"type": "boolean", "description": "false if the task goes on after submitting"}},
