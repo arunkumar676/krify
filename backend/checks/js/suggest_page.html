@@ -18,7 +18,7 @@
 
   // A. IRCTC-like (PrimeNG autocomplete): on input, after a 400 ms "server" wait, a role=listbox of role=option items
   //    whose name contains the typed letters; a click writes the station into the box and closes the list.
-  function irctc() {
+  function irctc(heading = false) {
     document.body.innerHTML = `<label>From <input id="from" type="text" role="combobox" aria-controls="from-list" autocomplete="off"></label>
       <ul id="from-list" role="listbox" style="list-style:none;margin:0;padding:0"></ul><p>Other page text</p>`;
     const box = document.getElementById("from"), list = document.getElementById("from-list");
@@ -27,13 +27,17 @@
       clearTimeout(timer);
       timer = setTimeout(() => {
         const q = box.value.trim().toUpperCase();
-        list.innerHTML = q.length < 2 ? "" : STATIONS.filter((s) => s.includes(q)).map((s) => `<li role="option" style="padding:4px">${s}</li>`).join("");
+        const found = q.length < 2 ? [] : STATIONS.filter((s) => s.includes(q));
+        // IRCTC puts a "----- Stations -----" heading row at the top of its list.
+        list.innerHTML = (heading && found.length ? ["----- Stations -----", ...found] : found)
+          .map((s) => `<li role="option" style="padding:4px">${s}</li>`).join("");
       }, 400);
     });
     list.addEventListener("click", (e) => {
       const li = e.target.closest("li");
       if (li) { box.value = li.textContent; list.innerHTML = ""; }
     });
+    box.addEventListener("keydown", (e) => { if (e.key === "Escape") list.innerHTML = ""; });
   }
   irctc();
   out.irctc = await attempt(async () => k.type(await idOf("#from"), "Kaikalur", false, "KAIKALUR"));
@@ -42,10 +46,16 @@
   out.irctc_two = await attempt(async () => k.type(await idOf("#from"), "Samalkot", false, "Samalkot Jn"));
   out.irctc_two_value = document.getElementById("from").value;
 
-  // B. No match: the user's spelling ("Samarlakot") isn't the station's name; the error lists what it suggested.
-  irctc();
+  // B. No match: the user's spelling ("Samarlakot") is about as close to two stations: the error lists the closest
+  //    (never the "----- Stations -----" heading) and closes the list.
+  irctc(true);
   out.miss = await attempt(async () => k.type(await idOf("#from"), "Sama", false, "Samarlakot"));
   out.miss_value = document.getElementById("from").value;
+  out.miss_list_closed = document.getElementById("from-list").innerHTML === "";
+  // B2. Spelled differently, but one station is clearly meant ("Kaikaluru" → "KAIKALUR - KKLR"): chosen, and said so.
+  irctc(true);
+  out.near = await attempt(async () => k.type(await idOf("#from"), "KA", false, "Kaikaluru"));
+  out.near_value = document.getElementById("from").value;
 
   // C. IndiGo-like: plain divs with a pointer cursor, the list only reacts to key events (no input listener),
   //    and the box then shows a short code.

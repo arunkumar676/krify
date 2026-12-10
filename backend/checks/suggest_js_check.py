@@ -1,6 +1,6 @@
 """type with choose in headless Chrome: the REAL extension/context/content.js type(…, choose) on fake suggestion boxes
 (checks/js/suggest_page.html): an IRCTC-like station box (role=listbox, a 400 ms "server" wait), an IndiGo-like list of
-plain pointer divs that only reacts to key events, a spelling that matches nothing (the error lists the suggestions), and
+plain pointer divs that only reacts to key events, a spelling that is near two stations (the error lists the closest, the list is closed), one clearly near (chosen), and
 a plain box with no list. Skipped (exit 0) without Chrome."""
 
 import html
@@ -55,6 +55,10 @@ ok("irctc_two", 'chose "SAMALKOT JN - SLO"')  # two suggestions: the one asked f
 assert out["irctc_two_value"] == "SAMALKOT JN - SLO"
 refused("miss", 'no suggestion matches "Samarlakot"', '"SAMALKOT JN - SLO"', '"SAMALKOT TOWN - SMKT"')
 assert out["miss_value"] == "Sama", "nothing clicked on a miss"
+assert "Stations" not in out["miss"]["error"], "a heading row is not a suggestion"
+assert out["miss_list_closed"], "a miss closes the list it left open"
+ok("near", 'chose "KAIKALUR - KKLR" (the closest to "Kaikaluru"')
+assert out["near_value"] == "KAIKALUR - KKLR"
 ok("indigo", "Rajahmundry (RJA)", 'shows "RJA"')  # key events only; the box shows a code, not the name
 assert out["indigo_value"] == "RJA"
 refused("no_list", "no suggestion list appeared")

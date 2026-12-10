@@ -4312,6 +4312,41 @@ if (!window.__krify) {
   }
 
   // ---------- picking a suggestion after typing (type with choose) ----------
+  // A name spelled a little differently ("Samarlakot" for "SAMALKOT JN - SLO", "Kaikaluru" for "KAIKALUR"): how alike two
+  // strings are, 0–1 (1 − edit distance / longer length).
+  function likeness(a, b) {
+    if (!a || !b) return 0;
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      row = next;
+    }
+    return 1 - row[b.length] / Math.max(a.length, b.length);
+  }
+  // How well a suggestion fits `want`: the best likeness to its whole name, the name before " - CODE", or a run of its
+  // first words as long as `want` has words.
+  function fitOf(text, want) {
+    const w = norm(want).replace(/[^a-z0-9 ]/g, "");
+    const t = norm(text);
+    const name = t.split(/\s+[-–(|,]\s*/)[0];
+    const words = name.split(" ");
+    const n = w.split(" ").length;
+    const parts = [t, name, ...words.map((_, i) => words.slice(i, i + n).join(" "))];
+    return Math.max(...parts.map((p) => likeness(w, p.replace(/[^a-z0-9 ]/g, ""))));
+  }
+  const SEPARATOR = /^[\s\-=_*·•—–]{2,}|[\s\-=_*·•—–]{3,}$/; // "----- Stations -----": a heading inside the list, not a choice
+  const NEAR = 0.75; // this alike, and clearly ahead of the next one: taken as the one meant
+  // The one suggestion that clearly fits `want` though it's spelled differently, else null.
+  function nearOption(options, want) {
+    if (norm(want).replace(/[^a-z]/g, "").length < 4) return null;
+    const scored = options.map((el) => ({ el, fit: fitOf(firstLine(el) || optionText(el), want) }))
+      .filter(({ el }) => !SEPARATOR.test(firstLine(el)) && !PROMPT_TEXT.test(optionText(el)))
+      .sort((a, b) => b.fit - a.fit);
+    const [first, second] = scored;
+    return first && first.fit >= NEAR && (!second || first.fit - second.fit >= 0.1) ? first.el : null;
+  }
+
   // Station / city / airport / address boxes show a list as you type, and stay empty until one is clicked. The AI used to
   // type, look, click the suggestion, look again – and start over when the list changed (IRCTC From/To: ~12 of 25 steps).
   // One call: wait for the list (often from the server), click the best match, check the box shows it.
@@ -4329,15 +4364,21 @@ if (!window.__krify) {
       await window.__krify.settle(250, 1000);
       match = best();
     }
+    let near = false;
+    if (!match && (match = nearOption(shownOptions(box, before).options, want))) near = true;
     if (!match) {
-      const names = [...new Set(shownOptions(box, before).options.map(firstLine).filter((t) => t && !PROMPT_TEXT.test(t)))];
+      const names = [...new Set(shownOptions(box, before).options.map(firstLine)
+        .filter((t) => t && !PROMPT_TEXT.test(t) && !SEPARATOR.test(t)))]
+        .sort((a, b) => fitOf(b, want) - fitOf(a, want)); // the closest first
+      // Close the list it left open, so it doesn't cover the page (or the next box) while the AI decides.
+      for (const type of ["keydown", "keyup"]) box.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", bubbles: true }));
       if (!names.length) {
         throw new Error(`Typed "${typed}" into [${id}] but no suggestion list appeared – try fewer letters (the start of ` +
           "the name), or this box takes plain text (type without choose).");
       }
-      const list = names.slice(0, upTo(10)).map((t) => `"${clean(t, 50)}"`).join(", ");
-      throw new Error(`Typed "${typed}" into [${id}] – no suggestion matches "${want}". It suggests: ${list}` +
-        `${names.length > upTo(10) ? ` (+${names.length - upTo(10)} more)` : ""}. Call type again with choose = one of these ` +
+      const list = names.slice(0, 8).map((t) => `"${clean(t, 50)}"`).join(", ");
+      throw new Error(`Typed "${typed}" into [${id}] – no suggestion matches "${want}". The closest: ${list}` +
+        `${names.length > 8 ? ` (+${names.length - 8} more)` : ""}. Call type again with choose = one of these ` +
         "(the right place may be spelled differently), or ask_user if none fits.");
     }
     const chosen = firstLine(match) || optionText(match);
@@ -4349,8 +4390,9 @@ if (!window.__krify) {
     await window.__krify.settle(200, 1500);
     const shows = () => fieldShows(box, chosen) || fieldShows(box, want) || (norm(box.value) && norm(box.value) !== norm(typed));
     const now = () => clean(box.value || filledState(box).value || "", 60);
-    if (await waitFor(shows, 1200)) return `Typed "${typed}" into [${id}] and chose "${clean(chosen, 60)}" – the box now shows "${now()}".`;
-    return `Typed "${typed}" into [${id}] and clicked the suggestion "${clean(chosen, 60)}", but the box still shows "${now()}". ` +
+    const asked = near ? ` (the closest to "${clean(want, 40)}" – no suggestion has that exact name; say which one you chose)` : "";
+    if (await waitFor(shows, 1200)) return `Typed "${typed}" into [${id}] and chose "${clean(chosen, 60)}"${asked} – the box now shows "${now()}".`;
+    return `Typed "${typed}" into [${id}] and clicked the suggestion "${clean(chosen, 60)}"${asked}, but the box still shows "${now()}". ` +
       "Look at the page: if it isn't chosen, try type with choose once more.";
   }
 

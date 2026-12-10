@@ -277,7 +277,11 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   suggestions as you type (IRCTC From/To stations, IndiGo cities, addresses), `type` notes what was on the page, types, waits
   up to ~4 s for the list (from the server; a key-event nudge for boxes that ignore `input`), clicks the best match
   (`bestOption`/`shownOptions`, shared with `select_option`) and checks the box. A miss is an error listing the real
-  suggestions ("Samarlakot" → "SAMALKOT JN - SLO", …) so the AI picks one in one more call; no list at all is an error too.
+  suggestions, closest first (8 at most, never a "----- Stations -----" heading row), and presses Escape to close the list it
+  left open, so the AI picks one in one more call; no list at all is an error too. A spelling that is clearly near ONE
+  suggestion (`nearOption`: edit-distance likeness ≥ 0.75 to its name or a run of its words, 0.1 ahead of the next –
+  "Kaikaluru" → "KAIKALUR - KKLR") is chosen, and the result says it was the closest; near two ("Samarlakot": SAMALKOT JN and
+  SAMALKOT TOWN) is a miss.
   A successful choice goes into `state.seen` (fact check), like `set_date`. Before this, IRCTC's From/To took ~12 of 25 steps.
   Tests: `checks/suggest_js_check.py` (real code on fake boxes) + replay `type_choose_suggestion`.
 - **Dates in one call (`set_date`, group `dates`)** – `setDateIn` in `content.js`: a real date box gets its value set; else it
