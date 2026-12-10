@@ -57,6 +57,8 @@ class TaskState:
     bot_url: str = ""  # the page it was asked on …
     bot_seen_at: int = 0  # … and len(seen) after its reply: a number read on another page later was checked there
     bot_steps: int = 0  # steps on a page with a 💬 CHAT BOT line before asking it: from 8, header() tips to ask it
+    empty_finds: list = field(default_factory=list)  # page searches in a row that found nothing (guardrails/searching.py)
+    site_searches: list = field(default_factory=list)  # (site, query) of each site search this task (guardrails/searching.py)
     choice_asked: bool = False  # Krify asked the user to pick the site's language (guardrails/choices.py)
     bot_first_tried: bool = False  # Krify asked the site's bot itself before the AI acted (guardrails/site_bot.py bot_first_args)
     transcript_tried: bool = False  # read_transcript was called this task (check_transcript_first)
@@ -111,6 +113,7 @@ class TaskState:
             self.bot_asked, self.bot_questions, self.bot_url, self.bot_seen_at = False, [], "", 0
             self.bot_steps, self.bot_first_tried = 0, False
             self.choice_asked = False  # the user's pick of the site's language comes as an answer: same task
+            self.empty_finds, self.site_searches = [], []
         self.idle_steps = 0
         self.last_read = ""
         self.note_warnings = set()

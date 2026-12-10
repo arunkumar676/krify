@@ -611,6 +611,40 @@ def set_date_one_call():
 
 
 @scenario
+def empty_finds_refused():
+    # Searching the page again and again for words that aren't there (IRCTC: "24", "24 December", "date 24"… 20 steps):
+    # the 3rd empty search gets a note, after the 4th the next is refused in code (no browser call), and a read
+    # doesn't reset the count (guardrails/searching.py).
+    return Scenario("empty_finds_refused", "cart", ["find the gift wrap option in the cart"], plans=[""], replies=[
+        tool("find_elements", query="gift wrap"),
+        tool("find_text", query="gift"),
+        tool("find_elements", query="wrap option"),
+        tool("read_text"),
+        tool("find_elements", query="gift-wrap"),
+        tool("find_text", query="present"),
+        tool("done", summary="The cart page has no gift wrap option."),
+        tool("done", summary="The cart page has no gift wrap option."),  # the filter check sends the first back
+    ])
+
+
+@scenario
+def site_search_refused():
+    # Searching one site again and again for something it doesn't sell (Amazon: "PS5 Pro" six times, 73k tokens): the
+    # 3rd similar search gets a note, the 5th is refused in code. A different product is a new search.
+    def search(q):
+        return tool("open_url", url=f"https://www.amazon.in/s?k={q}")
+    return Scenario("site_search_refused", "cart", ["find the PS5 Pro on amazon"], plans=[""], replies=[
+        search("PS5+Pro"),
+        search("PlayStation+5+Pro"),
+        search("playstation+5+pro+console"),
+        search("ps5+pro+disc+edition"),
+        search("sony+ps5+pro"),
+        search("wireless+mouse"),
+        tool("done", summary="Amazon doesn't list the PS5 Pro; the closest results were PS5 consoles."),
+    ])
+
+
+@scenario
 def type_choose_suggestion():
     # A box that suggests as you type (IRCTC From/To): type with choose picks the suggestion in the same call. A spelling
     # the site doesn't use ("Samarlakot") comes back as an error listing the real suggestions, and the AI picks one.

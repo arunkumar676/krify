@@ -15,6 +15,7 @@ from app.context.sites import is_sheet
 from app.context.view import ContextMixin
 from app.guardrails import safety
 from app.guardrails.choices import language_question
+from app.guardrails.searching import check_search, note_search
 from app.guardrails.forms import form_not_sent
 from app.guardrails.login import check_login_wall, check_password_ask, is_login_ask, needs_sign_in
 from app.guardrails.permission import PLAN_NOT_APPROVED, GuardrailsMixin
@@ -533,6 +534,12 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     await self.ui("step", "📝 The exact words are wanted – reading the transcript, not asking YouTube")
                     self.messages.append({**tool_msg, "content": refusal})
                     check_progress(self.state, name, False)
+                elif (name in READ_OPS or name in ACTION_OPS) and (refusal := check_search(self.state, name, args)):
+                    await self.ui("step", "🔎 Not searching again – it isn't there")
+                    self.messages.append({**tool_msg, "content": refusal})
+                    check_progress(self.state, name, False)
+                    if name in ACTION_OPS:
+                        batch_stopped = BATCH_REFUSED
                 elif name in READ_OPS:
                     on_sheet = name in SHEET_OPS | {"read_text"} and is_sheet(self.state.current_url)
                     label = "📊 Read the sheet" if on_sheet and name == "read_text" else describe(name, args)
@@ -552,6 +559,7 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     if (name in ("find_text", "find_elements") and str(result).startswith(("(no text", "(no elements"))
                             and (filters := filter_dropdowns(self.state))):
                         result = f"{result}{FILTER_HINT.format(', '.join(filters))}"
+                    result = f"{result}{note_search(self.state, name, args, result)}"
                     same_read = name == "read_text" and str(result) == self.state.last_read
                     stuck = check_progress(self.state, "same_read" if same_read else name, False)
                     self.state.seen.append(str(result))
@@ -624,6 +632,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                         continue
                     actions_done += 1
                     failed = result.startswith("Error")
+                    if not failed:
+                        result = f"{result}{note_search(self.state, name, args, result)}"
                     page = await self.page_view()
                     if name == "click" and not failed:
                         if sentence := click_result(before, (self.state.current_url, self.state.elements), clicked, self.state.current_title,

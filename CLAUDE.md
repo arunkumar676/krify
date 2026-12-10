@@ -71,7 +71,7 @@ The agent is split by what each part does; extension files mirror the same names
 | `agent/` | `loop.py`: `Agent` (`__init__`, `run()`'s dispatch, `stop_looping`); `state.py`: `TaskState` |
 | `context/` | what the AI sees: `prompt.py`, `pageview.py`, `understand.py` (planner), `router.py` (cheap-model gate), `followup.py` (`previous_for`), `view.py` (`look`/`page_view`/`make_plan`), `header.py`, `element_list.py`, `sites.py` |
 | `tools/` | `schemas.py` (`TOOLS`), `ops.py` (op-name sets, batch rules), `describe.py`, `actions.py` (`do_action`, `run_batch`, sheet reads), `sheets.py` (CSV → DuckDB) |
-| `guardrails/` | before a step runs: `safety.py`, `element_match.py` (`wrong_element`), `forms.py` (`required_empty`, `track_form_edit`, `form_not_sent`), `permission.py` (`ask_permission`, `leave_guard`, `cells_in_the_way`), `progress.py` (stuck/repeat/loop detection, scroll limits), `login.py` (login walls, saved logins: see *Signing in* below) |
+| `guardrails/` | before a step runs: `safety.py`, `element_match.py` (`wrong_element`), `forms.py` (`required_empty`, `track_form_edit`, `form_not_sent`), `permission.py` (`ask_permission`, `leave_guard`, `cells_in_the_way`), `progress.py` (stuck/repeat/loop detection, scroll limits), `login.py` (login walls, saved logins: see *Signing in* below), `searching.py` (repeated searches) |
 | `verification/` | before an answer goes out: `facts.py`, `claims.py` (claims + handoff), `filters.py`, `ui_state.py`, `changes.py` (did a click work) |
 | `memory/` | `transcript.py`: token trimming of the chat (`add_with_page`, `add_screen_read`, `reset`, …) |
 | `output/` | `answer.py` (`finish`, `end_task`), `text_reply.py` (`clean_text_reply`) |
@@ -171,6 +171,14 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   `ask_user`) starts from a digest of the chat's earlier tasks (`forget_old_tasks`, entries from `remember_task` in
   `end_task`), so a request's size doesn't grow with the chat. `state.notes` (from the `note` tool) are what survive
   long-term and get re-injected via `header()` (`context/header.py`) on every page view.
+- **Searching for what isn't there** (`guardrails/searching.py`): `find_text`/`find_elements` count as progress, so the stuck
+  detector never fired while the AI tried "24", "24 December", "date 24"… on IRCTC (20 steps), and every new site search opens
+  a new page (Amazon: "PS5 Pro" searched six ways, 73k tokens). `state.empty_finds` counts empty page searches in a row (a read
+  doesn't reset it, a hit or any action that ran does): a note on the 3rd, and after the 4th the next search is refused in code
+  (no browser call). `state.site_searches` keeps (site, query) of each `open_url` with a search parameter (`QUERY_KEYS`) and each
+  `type` with `submit`; queries sharing a word (minus `FILLER`) are the same thing: a note on the 3rd, the 5th is refused
+  ("answer with done: it isn't listed, name the closest results"). Batch steps aren't checked. Replays `empty_finds_refused`,
+  `site_search_refused`.
 - **A page the extension can't read** (`page_view()` returns `[Current page] (can't read it: <error>)`, e.g. a content-script bug):
   every page view is recorded in `state.views`, and `check_unreadable()` (`guardrails/progress.py`, run at the top of every step)
   ends the task as an `error` – with a "reload the extension and the page" message – once two steps in a row had no
