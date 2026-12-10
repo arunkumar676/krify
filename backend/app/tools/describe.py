@@ -16,7 +16,8 @@ def describe(name, args):
         case "type":
             enter = " + Enter" if args.get("submit") else ""
             text = "••••" if args.get("_secret") else args.get("text")  # a password box: never shown (see do_action)
-            return f"⌨️ Type \"{text}\" into [{args.get('element')}]{enter}"
+            pick = f" and choose \"{args['choose']}\"" if args.get("choose") else ""
+            return f"⌨️ Type \"{text}\" into [{args.get('element')}]{pick}{enter}"
         case "press_key":
             times = f" × {args.get('repeat')}" if str(args.get("repeat") or 1) not in ("1", "0") else ""
             return f"⌨️ Press {args.get('key')}{times}"
@@ -27,6 +28,7 @@ def describe(name, args):
             where = f" the box at [{args['element']}]" if args.get("element") is not None else ""
             return f"↕️ Scroll{where} {args.get('direction')}"
         case "select_option": return f"📋 Choose \"{args.get('option')}\" in [{args.get('element')}]"
+        case "set_date": return f"📅 Set [{args.get('element')}] to {args.get('date')}"
         case "new_tab": return f"🗂️ New tab: {args.get('url')}"
         case "switch_tab": return f"🗂️ Switch to tab {args.get('tab')}"
         case "close_tab": return f"🗂️ Close tab {args.get('tab')}"

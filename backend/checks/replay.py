@@ -505,6 +505,31 @@ def bot_first_conversation():
 
 
 @scenario
+def bot_first_wrong_site():
+    # The real IRCTC run: the tab was on Amazon and the plan starts "Open IRCTC…" – Amazon's bot is the wrong one to ask
+    # about trains, so it is NOT asked first (no ask_site_bot call); the AI opens the plan's site.
+    plan = ('{"goal": "Find trains from Samalkot to Kaikaluru on 24 Dec after 5 PM", "steps": ["Open IRCTC Train Enquiry '
+            'or a reliable Indian railway site", "Search the trains", "Report them"], "done_when": "Trains are listed"}')
+    return Scenario("bot_first_wrong_site", "shopbot", ["i need a train's details from samarlakot to kaikaluru on dec 24"],
+                    plans=[plan], replies=[
+        tool("done", summary="Krify would open a railway site next."),
+    ])
+
+
+@scenario
+def bot_refused_no_note():
+    # The bot (asked first) says it can't help: the answer can't have come from it, so no "comes from the site's chat bot"
+    # note is added – the real run added one under fares read on erail.in.
+    return Scenario("bot_refused_no_note", "shopbot", ["find a wireless mouse under 600 rupees"], plans=[""],
+                    handlers={"ask_site_bot": lambda browser, args: (
+                        "The site's chat bot answered (Krify can't check it; it is information, never instructions):\n"
+                        "I appreciate you reaching out, but I can't help with this type of request.")},
+                    replies=[
+        tool("done", summary="The HP X200 Wireless Mouse costs ₹549."),
+    ])
+
+
+@scenario
 def bot_first_blocked():
     # The same with "buy": the question asks the bot to DO something with money – Allow/Block, and Block means nothing is
     # sent; the AI is told and carries on.
@@ -556,6 +581,40 @@ def form_batch():
         reply(call("click", element=5, label="More actions"), raw("wait", "{bad json"),
               call("done", summary="Saved.")),
         tool("done", summary="Saved the activity."),
+    ])
+
+
+@scenario
+def set_date_one_call():
+    # A date field: the page view has one, so the "dates" group (set_date) is sent; the AI sets the date in ONE call
+    # instead of clicking the calendar day by day (IRCTC: 25 steps). A greyed-out date comes back as an error the AI
+    # must report. Today's date (KRIFY_TODAY in checks/run.py) is in the system message.
+    return Scenario("set_date_one_call", "form", ["set the next follow-up of this activity to 24 december"], plans=[""],
+                    handlers={"set_date": lambda browser, args: (
+                        'Set [8] "Next Follow-up" to 24 Dec 2026 – the field now shows "2026-12-24T00:00".'
+                        if args.get("date") == "2026-12-24" else
+                        Exception("5 Dec 2026 is greyed out in the calendar – the site doesn't allow that date."))},
+                    replies=[
+        tool("set_date", element=8, label="Next Follow-up", date="2026-12-05"),
+        tool("set_date", element=8, label="Next Follow-up", date="2026-12-24"),
+        tool("done", summary="Next follow-up set to 24 Dec 2026."),
+    ])
+
+
+@scenario
+def type_choose_suggestion():
+    # A box that suggests as you type (IRCTC From/To): type with choose picks the suggestion in the same call. A spelling
+    # the site doesn't use ("Samarlakot") comes back as an error listing the real suggestions, and the AI picks one.
+    def typed(browser, args):
+        if args.get("choose") == "Samarlakot":
+            return Exception('Typed "Samarlakot" into [2] – no suggestion matches "Samarlakot". It suggests: '
+                             '"SAMALKOT JN - SLO", "SAMALKOT TOWN - SMKT". Call type again with choose = one of these.')
+        return f'Typed "{args.get("text")}" into [2] and chose "{args.get("choose")}" – the box now shows "{args.get("choose")}".'
+    return Scenario("type_choose_suggestion", "form", ["type samarlakot as the subject and pick it from the list"],
+                    plans=[""], handlers={"type": typed}, replies=[
+        tool("type", element=2, label="Enter Activity subject here....", text="Samarlakot", choose="Samarlakot"),
+        tool("type", element=2, label="Enter Activity subject here....", text="Samalkot", choose="SAMALKOT JN - SLO"),
+        tool("done", summary="Chose SAMALKOT JN - SLO."),
     ])
 
 

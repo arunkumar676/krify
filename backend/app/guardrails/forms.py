@@ -56,7 +56,7 @@ def track_form_edit(state, name, args):
     # Clicked one of an open list's options, or ticked a checkbox/radio (opening a dropdown isn't filling it).
     picked = name == "click" and state.open_list is not None and element_label(state.elements, el) in state.open_list[1]
     ticked = name == "click" and kinds.get(el) == "choice"
-    if (name in ("type", "select_option") and el in kinds) or picked or ticked:
+    if (name in ("type", "select_option", "set_date") and el in kinds) or picked or ticked:
         state.form_edit = {"url": state.current_url, "name": form.get("name", "")}
 
 

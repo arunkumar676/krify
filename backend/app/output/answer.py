@@ -13,6 +13,10 @@ log = logging.getLogger("krify")
 # The answer already says where its facts came from ("Alexa says…", "the chat bot replied…").
 BOT_SAID = re.compile(r"\b(chat ?bot|bot|assistant|alexa|rufus|according to)\b", re.I)
 BOT_NOTE = "\n(This comes from the site's chat bot – Krify didn't check it on the site.)"
+# The bot said it can't help: nothing in the answer can have come from it (real run: Alexa refused a train question, the
+# fares came from erail.in, and the note was still added because the answer wrote ₹1165 as "₹1 165").
+BOT_REFUSED = re.compile(r"\b(can(no|')?t|can not|unable to|not able to)\s+(help|assist)|outside (of )?what i can|"
+                         r"not something i can (help|do)|i('m| am) (only|best) (able|suited) to help", re.I)
 
 
 def bot_note(text, state):
@@ -21,6 +25,9 @@ def bot_note(text, state):
     went to another page afterwards and read the answer's numbers there ("ask the bot, then check the Prime page":
     ₹399 was checked)."""
     if not state.bot_asked or BOT_SAID.search(text or ""):
+        return text
+    reply = str(state.seen[state.bot_seen_at - 1]) if 0 < state.bot_seen_at <= len(state.seen) else ""
+    if BOT_REFUSED.search(reply) and not re.search(r"\d{3}", reply.split("\n", 1)[-1]):
         return text
     later = state.seen[state.bot_seen_at:]
     if state.current_url != state.bot_url and re.search(r"\d{3}", text or "") and not unexplained_numbers(text, later):

@@ -257,6 +257,23 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   (yet)" after 16 ms; if no text can be read at all it clicks "Show transcript". `TRANSCRIPT_WHOLE` is 9,000 characters: 12,000 still made a first read exceed Groq's
   8k-tokens-a-minute limit. `checks/js/ask_test.js` runs the real
   code on a fake panel; the selectors themselves were tested on one real video only.
+- **Suggestion boxes in one call (`type` with `choose`)** – `chooseSuggestion` in `content.js`: for a box that lists
+  suggestions as you type (IRCTC From/To stations, IndiGo cities, addresses), `type` notes what was on the page, types, waits
+  up to ~4 s for the list (from the server; a key-event nudge for boxes that ignore `input`), clicks the best match
+  (`bestOption`/`shownOptions`, shared with `select_option`) and checks the box. A miss is an error listing the real
+  suggestions ("Samarlakot" → "SAMALKOT JN - SLO", …) so the AI picks one in one more call; no list at all is an error too.
+  A successful choice goes into `state.seen` (fact check), like `set_date`. Before this, IRCTC's From/To took ~12 of 25 steps.
+  Tests: `checks/suggest_js_check.py` (real code on fake boxes) + replay `type_choose_suggestion`.
+- **Dates in one call (`set_date`, group `dates`)** – `setDateIn` in `content.js`: a real date box gets its value set; else it
+  opens the calendar, reads each month panel (a day-number grid under a "December 2026" heading, or month/year dropdowns),
+  clicks next/prev (found by name, title or icon class) until the month shows, clicks the day (by its aria-label/data-date when
+  it has one, else by number inside that month's own run of days) and reads the field back; a box with no calendar gets the
+  date typed in its placeholder's format. Greyed-out days and calendars that can't reach the month are errors the AI must
+  report. Sent when the view has a date field (`DATE_FIELD` in `loop.py`) or the task names a date (`TASK_WORDS`). The AI
+  didn't know today's date (IRCTC: it typed "24/12/2024" in December 2026), so `today_line()` (`prompt.py`) goes into the
+  system message and the planner's context; `KRIFY_TODAY` fixes it for `checks/run.py`. Before this the IRCTC train task
+  spent 25 steps / 170–227k tokens hunting for "24" in the calendar (`checks/steps_baseline.md`). Tests:
+  `checks/date_js_check.py` (real code on fake IRCTC/IndiGo-style calendars in headless Chrome) + replay `set_date_one_call`.
 - **Whole forms in one call (`fill_form`, forms group)**: the AI sends every field by its [Form] name plus the
   submit button's text; `ToolsMixin.fill_form` (`tools/actions.py`, pure helpers in `tools/form_fill.py`) finds each
   field by name on a fresh page view (numbers may shift), fills it through `do_action` (all guards and Allow/Block
@@ -462,7 +479,7 @@ page) while the AI spent 15 steps on the "From" field – and in the re-run the 
 told), no personal details (`PERSONAL`: e-mail, phone/card number), not a form or Sheet (`task_groups`). Then
 `Agent.ask_bot_first` puts "Can you help me with this: <planner goal>" to the bot through `do_action` (element check,
 Allow/Block: "buy…" asks first) and adds the reply (`BOT_FIRST`) or why it failed (`BOT_FIRST_FAILED`) with a fresh page
-view before the AI's next request. Replays `bot_first`, `bot_first_blocked`. **A conversation, not one question:**
+view before the AI's next request. Not when the plan's first step opens another site (`plan_leaves_site`: the IRCTC run started on Amazon, the plan said "Open IRCTC…", and Alexa was asked about trains – its refusal made the next request too big for Groq). Replays `bot_first`, `bot_first_blocked`, `bot_first_wrong_site`. **A conversation, not one question:**
 6Eskai's real first reply was "Sure — just need the return date (or One-way only)" with a "One-way only" button, and nothing
 told the AI to answer the bot. Now `Agent.bot_conversation` answers it in code: when `bot_asks()` (reply buttons, a question,
 "just need…"), one small tool-less AI call (`BOT_ANSWER_PROMPT`, labelled `bot_reply` in the LLM report) picks the answer
@@ -493,7 +510,7 @@ lets a question through (`BOT_ASKING`: how/what/do/can I…), but a sentence tha
 number) asks the user first. The loop always shows the page after it (a batch stops), adds the reply to `state.seen` (fact
 check) and keeps it whole (`keep_fact`). `state.bot_asked` makes `finish` add "(This comes from the site's chat bot – Krify didn't
 check it on the site.)" to a `done` that doesn't say so itself (`bot_note`, `BOT_SAID` in `output/answer.py`): the rule asks the
-AI to name the bot, and in the first real test it gave Prime's prices as plain facts. No note when Krify then went to another
+AI to name the bot, and in the first real test it gave Prime's prices as plain facts. No note when the bot said it can't help (`BOT_REFUSED`; replay `bot_refused_no_note`), nor when Krify then went to another
 page and read the answer's numbers there (`bot_url`, `bot_seen_at`: "ask the bot, then check the Prime page"). One question is
 asked once per task (`guardrails/site_bot.py` `check_bot_repeat`, `bot_key` drops "please / now / can you"): in a real run the bot
 said it can't cancel orders and the AI asked again, more firmly, because the plan's done_when wanted the bot to confirm – the

@@ -230,7 +230,7 @@ const FRAME_TEXT = 1200; // characters of text read per embedded page
 const elementFrame = new Map(); // element number → frame id (0 = main page)
 
 // In-page functions whose first argument is an element number.
-const ELEMENT_FNS = new Set(["click", "hover", "type", "pointAt", "spotOf", "hoverSpot", "focusCheck", "selectOption", "scrollAt", "describeId", "enterTarget", "leaveCheck", "openSiteBot"]);
+const ELEMENT_FNS = new Set(["click", "hover", "type", "pointAt", "spotOf", "hoverSpot", "focusCheck", "selectOption", "setDate", "scrollAt", "describeId", "enterTarget", "leaveCheck", "openSiteBot"]);
 
 // Mozilla Readability 0.6.0 (Apache-2.0, unchanged copies from npm @mozilla/readability): the quick test goes in
 // with content.js; the full reader (90 KB) only when read_article runs.
@@ -667,11 +667,11 @@ export const operations = {
     await sleep(600);
     return `Hovered over [${element}] with the real mouse`;
   },
-  async type({ element, text, submit = false }) {
+  async type({ element, text, submit = false, choose = "" }) {
     const tab = await currentTab();
     if (!needsRealInput(tab.url)) {
       try {
-        return await act("type", [element, text, Boolean(submit)]);
+        return await act("type", [element, text, Boolean(submit), String(choose || "")]);
       } catch (e) {
         // A rich-text editor that ignored the in-page insert: type with the real keyboard instead.
         if (!/didn't register/.test(String(e?.message || e))) throw e;
@@ -780,6 +780,7 @@ export const operations = {
     return result;
   },
   select_option: ({ element, option }) => act("selectOption", [element, option]),
+  set_date: ({ element, date }) => act("setDate", [element, date]),
 
   // Control
   async wait({ seconds = 2 }) {
@@ -790,7 +791,7 @@ export const operations = {
 };
 
 // Actions whose page changes the AI is told about (+ / - / ~ lines, content.js watchDiff).
-const MARKED_OPS = new Set(["click", "type", "press_key", "select_option", "hover", "drag", "type_here", "scroll", "saved_login"]);
+const MARKED_OPS = new Set(["click", "type", "press_key", "select_option", "set_date", "hover", "drag", "type_here", "scroll", "saved_login"]);
 
 export async function runOperation(name, args = {}) {
   const op = operations[name];

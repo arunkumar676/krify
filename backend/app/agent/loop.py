@@ -10,7 +10,7 @@ from app.config import MAX_STEPS, MODELS
 from app.context.element_list import element_label, layout, merge_elements
 from app.context.pageview import get_records
 from app.tools.schemas import GROUP_ORDER, TOOL_GROUPS, task_groups, tools_for
-from app.context.prompt import page_topics, system_prompt, task_topics, where_line
+from app.context.prompt import page_topics, system_prompt, task_topics, today_line, where_line
 from app.context.sites import is_sheet
 from app.context.view import ContextMixin
 from app.guardrails import safety
@@ -68,6 +68,9 @@ from app.verification.filters import FILTER_HINT, check_filters, filter_dropdown
 from app.verification.ui_state import add_toasts, blocking_status, check_ui_state
 
 log = logging.getLogger("krify")
+# An element line of the view that is a date field (page_groups → the "dates" group, set_date).
+DATE_FIELD = re.compile(r"^[^\n]*\[\d+\][^\n]*\b(dates?|datetime(-local)?|calendar|dd\s*/\s*mm|mm\s*/\s*dd|yyyy|check-?in|check-?out|"
+                        r"departure|depart on|return on|journey|dob|birth ?day|date of birth)\b", re.I | re.M)
 
 DONE_TOO_EARLY ="Not sent: check the page after your steps first, then call done."
 SAME_PLAN = "That's the same plan you already have – no need to repeat it. Continue with the next step."
@@ -179,15 +182,16 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
             groups.add("reading")  # an article: read_article gives its outline, then the paragraphs asked for
         if re.search(r"^💬 CHAT BOT\b", view, re.M):
             groups.add("chatbot")  # the site has its own chat bot: ask_site_bot asks it in one call
+        if DATE_FIELD.search(view):
+            groups.add("dates")  # a date field / calendar: set_date sets it in one call
         return groups
 
     def refresh_system(self):
         """Set the system message for the tool groups sent now (plus where the user is): a group's rules go
         out exactly when its tools do. Called whenever tool_groups changes, i.e. when the tool list the
         provider caches against changes anyway."""
-        where = where_line(self.location)
-        prompt = system_prompt(self.tool_groups, self.topics)
-        self.messages[0]["content"] = f"{prompt}\n\n{where}" if where else prompt
+        where = " ".join(filter(None, [today_line(), where_line(self.location)]))
+        self.messages[0]["content"] = f"{system_prompt(self.tool_groups, self.topics)}\n\n{where}"
 
     async def ask_bot_first(self, args):
         """Bot first (guardrails/site_bot.py): put the task to the site's own chat bot before the AI acts – through
@@ -659,6 +663,9 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                         result += BOT_ASKS
                     # Show the AI the page after the last action, so it can check the result.
                     self.add_with_page(tool_msg, result, page, full=failed)
+                    # "24 Dec 2026" / "SAMALKOT JN - SLO" came from the page's own field or suggestion list (fact check).
+                    if (name == "set_date" or (name == "type" and args.get("choose"))) and not failed:
+                        self.state.seen.append(result)
                     if bot_reply:  # the reply is a fact read (fact check), kept whole like a find_text hit
                         note_bot_reply(self.state, args.get("question"), result)
                         self.keep_fact(tool_msg, result)

@@ -1,0 +1,154 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>set_date test page</title>
+<body></body>
+<!-- Run by checks/date_js_check.py in headless Chrome: the REAL extension/context/content.js setDate on fake calendars. -->
+<script src="../../../extension/context/content.js"></script>
+<script>
+(async () => {
+  const out = {};
+  const k = window.__krify;
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const set = (html) => { document.body.innerHTML = html; window.clicks = 0; };
+  const attempt = async (fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false, error: e.message }; } };
+  // The element number the page view gives the element matching `selector`.
+  const idOf = async (selector) => {
+    await k.getPageModel();
+    const el = document.querySelector(selector);
+    return el.getAttribute("data-krify-id");
+  };
+
+  // A month grid: a table of weeks, with the days of the month before/after greyed (like most calendars).
+  // opts: { labels: aria-label on each day, disabledBefore: Date, onPick(y, m, d) }
+  function grid(y, m, opts) {
+    const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate(), prevDays = new Date(y, m, 0).getDate();
+    const cells = [];
+    for (let i = first - 1; i >= 0; i--) cells.push({ d: prevDays - i, out: true });
+    for (let d = 1; d <= days; d++) cells.push({ d });
+    while (cells.length % 7) cells.push({ d: cells.length - days - first + 1, out: true });
+    let html = "<table><thead><tr>" + DAYS.map((x) => `<th>${x.slice(0, 2)}</th>`).join("") + "</tr></thead><tbody>";
+    cells.forEach((c, i) => {
+      if (i % 7 === 0) html += "<tr>";
+      const off = c.out || (opts.disabledBefore && new Date(y, m, c.d) < opts.disabledBefore);
+      const label = !c.out && opts.labels ? ` aria-label="${DAYS[new Date(y, m, c.d).getDay()]}, ${c.d} ${MONTHS[m]} ${y}"` : "";
+      const pick = c.out ? "" : ` data-pick="${y}-${m}-${c.d}"`;
+      html += `<td class="${off ? "p-disabled" : ""}"><span${label}${pick} style="display:inline-block;width:24px;height:20px">${c.d}</span></td>`;
+      if (i % 7 === 6) html += "</tr>";
+    });
+    return html + "</tbody></table>";
+  }
+
+  // A. IRCTC-like (PrimeNG): a read-only "DD/MM/YYYY" box opens one month with icon-only prev/next links;
+  //    days before 10 Dec 2026 are greyed; a pick writes 24/12/2026 into the box and closes the calendar.
+  function irctc() {
+    set(`<label>Journey date <input id="jd" readonly placeholder="DD/MM/YYYY" value="10/12/2026"></label><div id="pop"></div>`);
+    let shown = { y: 2026, m: 11 };
+    const pop = document.getElementById("pop"), box = document.getElementById("jd");
+    const draw = () => {
+      pop.innerHTML = `<div class="p-datepicker"><div class="p-datepicker-header">
+        <a class="p-datepicker-prev" href="#"><span class="pi pi-chevron-left" style="display:inline-block;width:16px;height:16px"></span></a>
+        <span class="p-datepicker-month">${MONTHS[shown.m]}</span> <span class="p-datepicker-year">${shown.y}</span>
+        <a class="p-datepicker-next" href="#"><span class="pi pi-chevron-right" style="display:inline-block;width:16px;height:16px"></span></a>
+        </div>${grid(shown.y, shown.m, { disabledBefore: new Date(2026, 11, 10) })}</div>`;
+    };
+    box.addEventListener("click", draw);
+    pop.addEventListener("click", (e) => {
+      e.preventDefault();
+      window.clicks++;
+      if (e.target.closest(".p-datepicker-next")) { shown = shown.m === 11 ? { y: shown.y + 1, m: 0 } : { y: shown.y, m: shown.m + 1 }; draw(); return; }
+      if (e.target.closest(".p-datepicker-prev")) { shown = shown.m === 0 ? { y: shown.y - 1, m: 11 } : { y: shown.y, m: shown.m - 1 }; draw(); return; }
+      const day = e.target.closest("[data-pick]");
+      if (day && !day.closest(".p-disabled")) {
+        const [y, m, d] = day.dataset.pick.split("-").map(Number);
+        box.value = `${String(d).padStart(2, "0")}/${String(m + 1).padStart(2, "0")}/${y}`;
+        pop.innerHTML = "";
+      }
+    });
+  }
+  irctc();
+  out.irctc_feb = await attempt(async () => k.setDate(await idOf("#jd"), "2027-02-24"));
+  out.irctc_feb_value = document.getElementById("jd").value;
+  irctc();
+  out.irctc_same_month = await attempt(async () => k.setDate(await idOf("#jd"), "2026-12-24"));
+  out.irctc_same_value = document.getElementById("jd").value;
+  irctc();
+  out.irctc_past = await attempt(async () => k.setDate(await idOf("#jd"), "2026-12-05"));
+  out.irctc_bad = await attempt(async () => k.setDate(await idOf("#jd"), "24/12/2026"));
+
+  // B. IndiGo-like: a button showing the date opens TWO months; days carry aria-labels; "Next Month" button.
+  function indigo() {
+    set(`<button id="tb" type="button"><small>Travel Date</small> <b id="tbv">Sat, 13 Dec 2026</b></button><div id="pop2"></div>`);
+    let first = { y: 2026, m: 11 };
+    const pop = document.getElementById("pop2");
+    const nxt = (s) => (s.m === 11 ? { y: s.y + 1, m: 0 } : { y: s.y, m: s.m + 1 });
+    const draw = () => {
+      const second = nxt(first);
+      const panel = (s) => `<div class="month"><h4>${MONTHS[s.m]} ${s.y}</h4>${grid(s.y, s.m, { labels: true })}</div>`;
+      pop.innerHTML = `<div role="dialog"><button type="button" aria-label="Previous Month" class="nav">‹</button>
+        <button type="button" aria-label="Next Month" class="nav">›</button>
+        <div style="display:flex">${panel(first)}${panel(second)}</div></div>`;
+    };
+    document.getElementById("tb").addEventListener("click", draw);
+    pop.addEventListener("click", (e) => {
+      const nav = e.target.closest(".nav");
+      if (nav) { first = nav.getAttribute("aria-label").startsWith("Next") ? nxt(first) : (first.m === 0 ? { y: first.y - 1, m: 11 } : { y: first.y, m: first.m - 1 }); draw(); return; }
+      const day = e.target.closest("[data-pick]");
+      if (day) {
+        const [y, m, d] = day.dataset.pick.split("-").map(Number);
+        document.getElementById("tbv").textContent = `${DAYS[new Date(y, m, d).getDay()].slice(0, 3)}, ${d} ${MONTHS[m].slice(0, 3)}`;
+        pop.innerHTML = "";
+      }
+    });
+  }
+  indigo();
+  out.indigo_second_panel = await attempt(async () => k.setDate(await idOf("#tb"), "2027-01-20"));
+  out.indigo_text = document.getElementById("tbv").textContent;
+  indigo();
+  out.indigo_march = await attempt(async () => k.setDate(await idOf("#tb"), "2027-03-05"));
+  out.indigo_march_text = document.getElementById("tbv").textContent;
+
+  // C. A real date box.
+  set(`<label>Date of birth <input id="dob" type="date"></label>`);
+  window.changed = 0;
+  document.getElementById("dob").addEventListener("change", () => window.changed++);
+  out.native = await attempt(async () => k.setDate(await idOf("#dob"), "1995-07-04"));
+  out.native_value = document.getElementById("dob").value;
+  out.native_changed = window.changed;
+
+  // D. A plain text box (no calendar) in US order.
+  set(`<label>Start date <input id="sd" type="text" placeholder="MM/DD/YYYY"></label>`);
+  out.typed = await attempt(async () => k.setDate(await idOf("#sd"), "2026-12-24"));
+  out.typed_value = document.getElementById("sd").value;
+
+  // E. A calendar with month and year dropdowns (jQuery UI changeMonth/changeYear).
+  set(`<label>Check-in <input id="ci" readonly placeholder="Check-in"></label><div id="pop3"></div>`);
+  {
+    let s = { y: 2026, m: 11 };
+    const pop = document.getElementById("pop3"), box = document.getElementById("ci");
+    const draw = () => {
+      pop.innerHTML = `<div class="cal"><select id="ms">${MONTHS.map((x, i) => `<option value="${i}"${i === s.m ? " selected" : ""}>${x.slice(0, 3)}</option>`).join("")}</select>
+        <select id="ys">${[2025, 2026, 2027, 2028].map((x) => `<option${x === s.y ? " selected" : ""}>${x}</option>`).join("")}</select>${grid(s.y, s.m, {})}</div>`;
+      pop.querySelector("#ms").addEventListener("change", (e) => { s = { y: s.y, m: +e.target.value }; draw(); });
+      pop.querySelector("#ys").addEventListener("change", (e) => { s = { y: +e.target.value, m: s.m }; draw(); });
+    };
+    box.addEventListener("click", draw);
+    pop.addEventListener("click", (e) => {
+      const day = e.target.closest("[data-pick]");
+      if (day) { const [y, m, d] = day.dataset.pick.split("-").map(Number); box.value = `${MONTHS[m].slice(0, 3)} ${d}, ${y}`; pop.innerHTML = ""; }
+    });
+  }
+  out.selects = await attempt(async () => k.setDate(await idOf("#ci"), "2028-06-15"));
+  out.selects_value = document.getElementById("ci").value;
+
+  // F. Not a date field at all: a plain button that opens nothing.
+  set(`<button id="nb" type="button">Search</button>`);
+  out.not_date = await attempt(async () => k.setDate(await idOf("#nb"), "2026-12-24"));
+
+  document.body.innerHTML = "";
+  const pre = document.createElement("pre");
+  pre.id = "result";
+  pre.textContent = JSON.stringify(out);
+  document.body.append(pre);
+})().catch((e) => { document.body.innerHTML = `<pre id="result">${JSON.stringify({ crash: String(e && e.stack || e) })}</pre>`; });
+</script>

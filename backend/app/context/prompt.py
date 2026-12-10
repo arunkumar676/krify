@@ -9,7 +9,9 @@ Every rule starts with "- ". checks/prompt_check.py enforces "a rule names only 
 Wording is tested with checks/prompt_eval.py (real model, 28 cases): shorten only if the score holds.
 """
 
+import os
 import re
+from datetime import date
 
 from app.config import STRUCTURED_VIEW
 
@@ -122,6 +124,9 @@ PAGE_FORMAT = """Page view (top to bottom, left to right):
 - "(+N more here …)" = left out: scroll or find_elements. "-- below the screen --" = off screen (clicking still works)."""
 
 
+DATES = """- A date field (journey/travel/check-in date, a calendar pop-up, DD/MM/YYYY): set_date(element=the field, date=YYYY-MM-DD) – never click the calendar's days or arrows, never type into it. A date without a year = the next one from today. If set_date says the date is greyed out or the calendar can't reach it, tell the user."""
+
+
 # Optional blocks by tool group, in TOOL_GROUPS order (checks/prompt_check.py keeps the two in step).
 BY_GROUP = {"forms": FORMS, "tabs": TABS, "sheets": SHEETS, "mouse": MOUSE, "look": LOOK}
 if STRUCTURED_VIEW:
@@ -130,6 +135,7 @@ BY_GROUP["media"] = MEDIA
 BY_GROUP["reading"] = READING
 BY_GROUP["login"] = LOGIN
 BY_GROUP["chatbot"] = CHATBOT
+BY_GROUP["dates"] = DATES
 # Always sent: the start of the "Rules:" list (CORE has the heading, the rest continue it).
 ALWAYS = [CORE, NAVIGATION, DROPDOWNS, LISTS, ANSWERS]
 
@@ -191,6 +197,14 @@ def system_prompt(groups=None, topics=None):
 
 
 SYSTEM_PROMPT = rules()  # every block (kept as a module name)
+
+
+def today_line():
+    """Today's date for the AI (it doesn't know it: it typed "24/12/2024" for "dec 24" in December 2026).
+    KRIFY_TODAY=YYYY-MM-DD fixes it (checks/run.py, so golden files don't change every day)."""
+    fixed = os.environ.get("KRIFY_TODAY")
+    today = date.fromisoformat(fixed) if fixed else date.today()
+    return f"Today is {today:%A}, {today.day} {today:%B %Y} ({today.isoformat()})."
 
 
 def where_line(location):

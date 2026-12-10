@@ -9,7 +9,7 @@ import logging
 import re
 
 from app.context.followup import previous_for
-from app.context.prompt import where_line
+from app.context.prompt import today_line, where_line
 from app.llm.client import ask_ai
 
 log = logging.getLogger("krify")
@@ -47,6 +47,10 @@ Reply with ONLY this JSON, nothing else:
   Filling a form: ONE step for all its fields and the submit, e.g. "Fill Full Name, Email and Phone with
   fill_form and submit" (missing values: a step before it to ask the user for all of them at once) – never
   one step per field.
+  A box that suggests as you type (From/To station, city, airport): ONE step per box, e.g. "Type Kaikalur in To and
+  choose KAIKALUR from its suggestions" – never typing, then looking, then clicking as separate steps.
+  A date (journey/travel/check-in date, a calendar): ONE step with the full date, e.g. "Set the journey date to
+  24 Dec 2026" (no year given = the next one from today) – never opening the calendar or clicking its days or arrows.
 - done_when: how to tell the task is finished, as something visible (e.g. "both prices are noted from
   real pages"). Going to / opening a page: just that page being open (its title or URL, or its menu item
   marked current/selected) – don't require content you only assume that page has.
@@ -85,7 +89,7 @@ async def understand(task, page, last_task, model, location=None, on_note=None):
     """Return ({goal, steps, done_when} or None, tokens used). None = carry on without a plan."""
     if len(task.split()) < MIN_WORDS:
         return None, 0
-    context = f"User's task: {task}\n{page}"
+    context = f"User's task: {task}\n{today_line()}\n{page}"
     if where := where_line(location):
         context += f"\n{where}"
     if previous := previous_for(task, last_task):  # only for a follow-up: a new task must not inherit the old one

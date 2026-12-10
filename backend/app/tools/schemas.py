@@ -51,8 +51,10 @@ TOOLS = [
           {"from_element": ELEMENT, "to_element": ELEMENT}, ["from_element", "to_element"]),
     _tool("hover", "Point at an element without clicking (hover menus). No menu? try real=true.",
           {"element": ELEMENT, "label": LABEL, "real": {"type": "boolean"}}, ["element", "label"]),
-    _tool("type", "Type into a box (replaces its text). submit=true presses Enter after.",
-          {"element": ELEMENT, "label": LABEL, "text": TEXT, "submit": {"type": "boolean"}}, ["element", "label", "text"]),
+    _tool("type", "Type into a box (replaces its text). submit=true presses Enter after. A box that lists suggestions as "
+          "you type (station, city, airport, address): choose = the suggestion to click – typed, picked and checked in one call.",
+          {"element": ELEMENT, "label": LABEL, "text": TEXT, "submit": {"type": "boolean"}, "choose": TEXT},
+          ["element", "label", "text"]),
     _tool("press_key", "Press a key or shortcut, e.g. Enter, Escape, ArrowDown, Ctrl+Z. repeat = times. "
           "Tab doesn't move focus: click the next field.",
           {"key": TEXT, "repeat": {"type": "integer"}}, ["key"]),
@@ -68,6 +70,9 @@ TOOLS = [
     _tool("select_option", "Choose in any dropdown (select or custom): element = the FIELD, option = its text. "
           "Opens, searches, picks, checks. If not there, you get the real options.",
           {"element": ELEMENT, "label": LABEL, "option": TEXT}, ["element", "label", "option"]),
+    _tool("set_date", "Set a date field in ONE call (a calendar pop-up, a date box or a DD/MM/YYYY box): element = the "
+          "field, date = YYYY-MM-DD. Opens the calendar, goes to the month, clicks the day, checks the field.",
+          {"element": ELEMENT, "label": LABEL, "date": TEXT}, ["element", "label", "date"]),
     _tool("wait", "Wait for loading (1-10 s).", {"seconds": {"type": "number"}}, ["seconds"]),
     _tool("batch", "Up to 5 actions in a row when sure without looking (e.g. a form), on elements in the current view. "
           "Each step: {op, label, ...that op's fields}; op = type, type_here, go_to_cell, click, select_option, "
@@ -149,6 +154,7 @@ TOOL_GROUPS = {
     "reading": ["read_article"],  # an article page (Agent.page_groups: the view's "PAGE  article" line)
     "login": ["saved_login"],  # only when the user saved a login for the site (Agent.page_groups)
     "chatbot": ["ask_site_bot"],  # the page has a chat bot (the view's 💬 CHAT BOT line, Agent.page_groups)
+    "dates": ["set_date"],  # the page has a date field, or the task names a date (Agent.page_groups, TASK_WORDS)
 }
 GROUP_ORDER = list(TOOL_GROUPS)
 ALL_GROUPS = set(GROUP_ORDER)
@@ -173,6 +179,11 @@ TASK_WORDS = {
                         r"captions?|subtitles?|full[- ]?screen|theat(er|re) mode|autoplay|mini[- ]?player|\d{3,4}p|skip (the )?(ads?|adverts?)|transcript|(summari[sz]e|summary of|key points of|explain) (this|the) (video|youtube)|ask (this|the) video|ask youtube)\b", re.I),
     "reading": re.compile(r"\b(articles?|blog|summari[sz]e|summary|tl;?dr|key points|main points|"
                           r"what does (it|the (article|post|page|blog)) say)\b", re.I),
+    "dates": re.compile(r"\b(\d{1,2}(st|nd|rd|th)?\s+(of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|"
+                        r"(jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}|may\s+\d{1,2}|"
+                        r"\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2}|tomorrow|tonight|next (week|month|"
+                        r"mon|tue|wed|thu|fri|sat|sun)\w*|this (weekend|week)|date|calendar|check-?in|check-?out|"
+                        r"book(ing)?|flights?|trains?|hotels?)\b", re.I),
     "chatbot": re.compile(r"\b(chat ?bots?|(site'?s|their|its) (own )?(bot|assistant|chat)|live chat|support chat|"
                           r"ask (the|their|its) (bot|assistant|chat)|rufus|ask alexa)\b", re.I),
 }

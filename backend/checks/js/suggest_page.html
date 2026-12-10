@@ -1,0 +1,82 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>type + choose test page</title>
+<body></body>
+<!-- Run by checks/suggest_js_check.py in headless Chrome: the REAL extension/context/content.js type(…, choose) on fake
+     suggestion boxes. -->
+<script src="../../../extension/context/content.js"></script>
+<script>
+(async () => {
+  const out = {};
+  const k = window.__krify;
+  const STATIONS = ["SAMALKOT JN - SLO", "SAMALKOT TOWN - SMKT", "KAIKALUR - KKLR", "KAKINADA TOWN - CCT", "KAKINADA PORT - COA"];
+  const attempt = async (fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false, error: e.message }; } };
+  const idOf = async (selector) => {
+    await k.getPageModel();
+    return document.querySelector(selector).getAttribute("data-krify-id");
+  };
+
+  // A. IRCTC-like (PrimeNG autocomplete): on input, after a 400 ms "server" wait, a role=listbox of role=option items
+  //    whose name contains the typed letters; a click writes the station into the box and closes the list.
+  function irctc() {
+    document.body.innerHTML = `<label>From <input id="from" type="text" role="combobox" aria-controls="from-list" autocomplete="off"></label>
+      <ul id="from-list" role="listbox" style="list-style:none;margin:0;padding:0"></ul><p>Other page text</p>`;
+    const box = document.getElementById("from"), list = document.getElementById("from-list");
+    let timer = null;
+    box.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const q = box.value.trim().toUpperCase();
+        list.innerHTML = q.length < 2 ? "" : STATIONS.filter((s) => s.includes(q)).map((s) => `<li role="option" style="padding:4px">${s}</li>`).join("");
+      }, 400);
+    });
+    list.addEventListener("click", (e) => {
+      const li = e.target.closest("li");
+      if (li) { box.value = li.textContent; list.innerHTML = ""; }
+    });
+  }
+  irctc();
+  out.irctc = await attempt(async () => k.type(await idOf("#from"), "Kaikalur", false, "KAIKALUR"));
+  out.irctc_value = document.getElementById("from").value;
+  irctc();
+  out.irctc_two = await attempt(async () => k.type(await idOf("#from"), "Samalkot", false, "Samalkot Jn"));
+  out.irctc_two_value = document.getElementById("from").value;
+
+  // B. No match: the user's spelling ("Samarlakot") isn't the station's name; the error lists what it suggested.
+  irctc();
+  out.miss = await attempt(async () => k.type(await idOf("#from"), "Sama", false, "Samarlakot"));
+  out.miss_value = document.getElementById("from").value;
+
+  // C. IndiGo-like: plain divs with a pointer cursor, the list only reacts to key events (no input listener),
+  //    and the box then shows a short code.
+  document.body.innerHTML = `<div><input id="city" type="text" placeholder="From"></div><div id="drop"></div>`;
+  {
+    const box = document.getElementById("city"), drop = document.getElementById("drop");
+    box.addEventListener("keyup", () => {
+      const q = box.value.trim().toLowerCase();
+      const cities = ["Rajahmundry (RJA)", "Rajkot (RAJ)", "Mumbai (BOM)"].filter((c) => c.toLowerCase().includes(q));
+      drop.innerHTML = cities.map((c) => `<div class="city" style="cursor:pointer;padding:4px">${c}<small> India</small></div>`).join("");
+    });
+    drop.addEventListener("click", (e) => {
+      const c = e.target.closest(".city");
+      if (c) { box.value = c.firstChild.textContent.match(/\((\w+)\)/)[1]; drop.innerHTML = ""; }
+    });
+  }
+  out.indigo = await attempt(async () => k.type(await idOf("#city"), "Raj", false, "Rajahmundry"));
+  out.indigo_value = document.getElementById("city").value;
+
+  // D. A plain box: no list ever appears.
+  document.body.innerHTML = `<label>Name <input id="nm" type="text"></label>`;
+  out.no_list = await attempt(async () => k.type(await idOf("#nm"), "Asha", false, "Asha"));
+
+  // E. Without choose, type is unchanged.
+  irctc();
+  out.plain = await attempt(async () => k.type(await idOf("#from"), "Kaikalur", false));
+
+  document.body.innerHTML = "";
+  const pre = document.createElement("pre");
+  pre.id = "result";
+  pre.textContent = JSON.stringify(out);
+  document.body.append(pre);
+})().catch((e) => { document.body.innerHTML = `<pre id="result">${JSON.stringify({ crash: String(e && e.stack || e) })}</pre>`; });
+</script>

@@ -3592,10 +3592,11 @@ if (!window.__krify) {
       return `Hovered over [${id}] ${describe(el)}`;
     },
 
-    async type(id, text, submit = false) {
+    async type(id, text, submit = false, choose = "") {
       const el = find(id);
       const isField = el.tagName === "INPUT" || el.tagName === "TEXTAREA";
       if (!isField && !el.isContentEditable) throw new Error(`[${id}] is not a text box.`);
+      const before = choose ? renderedClickables() : null; // what was there before typing: the suggestions are what's new
       await bringIntoView(el);
       await waitActionable(el, id);
       if (this.animate) {
@@ -3650,6 +3651,7 @@ if (!window.__krify) {
       } else {
         setValue(text);
       }
+      if (choose) return chooseSuggestion(el, id, text, String(choose), before);
       el.dispatchEvent(new Event("change", { bubbles: true }));
       if (submit) {
         const pressed = await this.pressKey("Enter"); // search in one step instead of two
@@ -3927,6 +3929,11 @@ if (!window.__krify) {
         if (p.nodeType === 1 && canScroll(p)) { box = p; break; }
       }
       return box ? scrollIn(box, direction, `the box [${id}]`) : this.scroll(direction);
+    },
+
+    // set_date: a date field – a date box, a calendar or a typed date (setDateIn).
+    async setDate(id, date) {
+      return setDateIn(find(id), id, String(date ?? ""));
     },
 
     async selectOption(id, option) {
@@ -4290,6 +4297,309 @@ if (!window.__krify) {
     const now = filledState(field).value;
     return `Clicked option "${clean(chosen, 60)}" in [${id}]'s list, but the field doesn't show it yet` +
       `${now ? ` (it shows "${now}")` : ""}. Look at the page: if it isn't chosen, try select_option once more.`;
+  }
+
+  // ---------- picking a suggestion after typing (type with choose) ----------
+  // Station / city / airport / address boxes show a list as you type, and stay empty until one is clicked. The AI used to
+  // type, look, click the suggestion, look again – and start over when the list changed (IRCTC From/To: ~12 of 25 steps).
+  // One call: wait for the list (often from the server), click the best match, check the box shows it.
+  async function chooseSuggestion(box, id, typed, want, before) {
+    const best = () => bestOption(shownOptions(box, before).options, want);
+    let match = await waitFor(best, 1500);
+    if (!match) {
+      // Some boxes only react to key events: the last letter again, as a key press.
+      const key = typed.slice(-1);
+      for (const type of ["keydown", "keypress", "keyup"]) box.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      match = await waitFor(best, 2500);
+    }
+    if (!match) {
+      await window.__krify.settle(250, 1000);
+      match = best();
+    }
+    if (!match) {
+      const names = [...new Set(shownOptions(box, before).options.map(firstLine).filter((t) => t && !PROMPT_TEXT.test(t)))];
+      if (!names.length) {
+        throw new Error(`Typed "${typed}" into [${id}] but no suggestion list appeared – try fewer letters (the start of ` +
+          "the name), or this box takes plain text (type without choose).");
+      }
+      const list = names.slice(0, upTo(10)).map((t) => `"${clean(t, 50)}"`).join(", ");
+      throw new Error(`Typed "${typed}" into [${id}] – no suggestion matches "${want}". It suggests: ${list}` +
+        `${names.length > upTo(10) ? ` (+${names.length - upTo(10)} more)` : ""}. Call type again with choose = one of these ` +
+        "(the right place may be spelled differently), or ask_user if none fits.");
+    }
+    const chosen = firstLine(match) || optionText(match);
+    try {
+      await clickElement(match, id);
+    } catch (err) {
+      throw new Error(`Found the suggestion "${clean(chosen, 50)}" for [${id}] but couldn't click it: ${err.message.replace(/^\[[^\]]*\] /, "")}`);
+    }
+    await window.__krify.settle(200, 1500);
+    const shows = () => fieldShows(box, chosen) || fieldShows(box, want) || (norm(box.value) && norm(box.value) !== norm(typed));
+    const now = () => clean(box.value || filledState(box).value || "", 60);
+    if (await waitFor(shows, 1200)) return `Typed "${typed}" into [${id}] and chose "${clean(chosen, 60)}" – the box now shows "${now()}".`;
+    return `Typed "${typed}" into [${id}] and clicked the suggestion "${clean(chosen, 60)}", but the box still shows "${now()}". ` +
+      "Look at the page: if it isn't chosen, try type with choose once more.";
+  }
+
+  // ---------- setting a date (set_date) ----------
+  // Date fields differ per site: a real <input type=date>, a box that opens a calendar (IRCTC, IndiGo,
+  // booking sites), or a plain text box ("DD/MM/YYYY"). The AI used to click the field, then hunt for the
+  // day with find_elements "24" / "date 24" / "Thu 24" for 20+ steps. One call instead: set it directly,
+  // else open the calendar, move to the month with its next/prev buttons, click the day, read the field back.
+  const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+  const MONTH_YEAR = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s*'?(\d{4})\b/gi; // "December 2026", "Dec 2026"
+  const monthOf = (word) => MONTHS.findIndex((m) => m.startsWith(String(word).toLowerCase().slice(0, 3)));
+  const NEXT_WORDS = /\b(next|forward|following)\b|[›»>→▶❯⟩]|chevron[-_ ]?right|arrow[-_ ]?right|right[-_ ]?arrow|icon[-_ ]?right/i;
+  const PREV_WORDS = /\b(prev|previous|back|earlier)\b|[‹«<←◀❮⟨]|chevron[-_ ]?left|arrow[-_ ]?left|left[-_ ]?arrow|icon[-_ ]?left/i;
+  const DAY_OFF = /\b(disabled|unavailable|blocked|inactive|not-?allowed)\b/i;
+
+  // "2026-12-24" → { y, m (0–11), d }, or null for a date that doesn't exist.
+  function parseIsoDate(text) {
+    const m = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$/.exec(String(text || ""));
+    if (!m) return null;
+    const [y, mo, d] = [+m[1], +m[2] - 1, +m[3]];
+    const check = new Date(y, mo, d);
+    return check.getFullYear() === y && check.getMonth() === mo && check.getDate() === d ? { y, m: mo, d } : null;
+  }
+  const dateWords = ({ y, m, d }) => `${d} ${MONTHS[m][0].toUpperCase()}${MONTHS[m].slice(1, 3)} ${y}`;
+
+  // Does this text show the date, written any common way? 24/12/2026, 12/24/2026, 2026-12-24, 24-12-26,
+  // 24 Dec 2026, December 24th, 2026, "Thu, 24 Dec" (no year counts: the field is short).
+  function showsDate(text, { y, m, d }) {
+    const t = norm(text);
+    if (!t) return false;
+    const year = (v) => +v === y || (v.length === 2 && +v === y % 100);
+    for (const g of t.matchAll(/(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})/g)) {
+      if (g[1].length === 4 && +g[1] === y && +g[2] === m + 1 && +g[3] === d) return true;
+      if (g[1].length <= 2 && year(g[3]) && ((+g[1] === d && +g[2] === m + 1) || (+g[1] === m + 1 && +g[2] === d))) return true;
+    }
+    const mon = MONTHS[m].slice(0, 3);
+    const day = `0?${d}(?:st|nd|rd|th)?`;
+    if (new RegExp(`\\b(${day}\\s*${mon}[a-z]*\\.?|${mon}[a-z]*\\.?\\s*${day})(?!\\d)`).test(t)) {
+      const years = (t.match(/\b(19|20)\d{2}\b/g) || []).map(Number);
+      return !years.length || years.includes(y);
+    }
+    return false;
+  }
+
+  // What the field shows now: its value, else the text of the field and its close wrapper (a button that
+  // shows "Thu, 24 Dec" next to a hidden input) – never an open calendar's own text.
+  function dateFieldText(field) {
+    const parts = [];
+    if (/^(INPUT|TEXTAREA)$/.test(field.tagName)) parts.push(field.value);
+    let node = field;
+    for (let i = 0; node && node !== document.body && i < 3; i++, node = node.parentElement) {
+      if (calendarPanels(node).length) break;
+      parts.push(node.innerText || "");
+      for (const input of node.querySelectorAll?.("input") || []) parts.push(input.value);
+    }
+    return parts.filter(Boolean).join(" | ");
+  }
+
+  const dayValue = (el) => {
+    const t = (el.textContent || "").trim();
+    return /^\d{1,2}$/.test(t) && +t >= 1 && +t <= 31 ? +t : 0;
+  };
+  // Shown day cells: the innermost elements whose whole text is a day number (1–31).
+  function dayCells(root = document) {
+    return deepAll("td, th, button, a, span, div, li, abbr, time, p, [role=gridcell], [role=button], [role=option]", root)
+      .filter((el) => dayValue(el) && ![...el.children].some((c) => dayValue(c)) && !el.closest("select, option") && isRendered(el));
+  }
+
+  // The month a panel shows: from its month/year dropdowns if it has them, else its "December 2026" heading.
+  function panelMonth(panel) {
+    const selects = [...panel.querySelectorAll("select")];
+    const monthSel = selects.find((s) => [...s.options].filter((o) => monthOf(o.text.trim()) >= 0 && /^[a-z]{3,}/i.test(o.text.trim())).length >= 12);
+    const yearSel = selects.find((s) => [...s.options].some((o) => /^\s*(19|20)\d{2}\s*$/.test(o.text)));
+    if (monthSel && yearSel) {
+      return { y: +yearSel.selectedOptions[0]?.text.trim(), m: monthOf(monthSel.selectedOptions[0]?.text.trim()), monthSel, yearSel };
+    }
+    let text = panel.innerText || panel.textContent || "";
+    for (const s of selects) text = text.replace(s.innerText || "", " ");
+    const found = [...text.matchAll(MONTH_YEAR)].map((g) => `${monthOf(g[1])}/${g[2]}`);
+    const distinct = [...new Set(found)];
+    if (distinct.length !== 1) return null; // no heading, or two months: not one month's panel
+    const [m, y] = distinct[0].split("/").map(Number);
+    return { y, m };
+  }
+
+  // The month panels on screen: [{ panel, y, m, cells }] – each day cell's nearest box that names one month.
+  function calendarPanels(root = document) {
+    const byPanel = new Map();
+    for (const cell of dayCells(root)) {
+      let node = cell.parentElement;
+      for (let i = 0; node && node !== document.body && i < 9; i++, node = node.parentElement || node.getRootNode()?.host) {
+        const month = panelMonth(node);
+        if (month && month.m >= 0 && month.y) {
+          if (!byPanel.has(node)) byPanel.set(node, { panel: node, ...month, cells: [] });
+          byPanel.get(node).cells.push(cell);
+          break;
+        }
+        const named = new Set([...(node.innerText || "").matchAll(MONTH_YEAR)].map((g) => `${monthOf(g[1])}/${g[2]}`));
+        if (named.size > 1) break; // grew past this cell's own month (a two-month calendar)
+      }
+    }
+    // A real month grid has most of a month's days; a "24 results" line next to a heading doesn't.
+    return [...byPanel.values()].filter((p) => p.cells.length >= 20)
+      .sort((a, b) => a.y * 12 + a.m - (b.y * 12 + b.m));
+  }
+
+  // The cell for day `d` in a panel's own month (not a greyed day of the month before/after it).
+  function dayIn(panel, d) {
+    const cells = panel.cells;
+    const start = cells.findIndex((c) => dayValue(c) === 1);
+    if (start < 0) return cells.find((c) => dayValue(c) === d) || null;
+    let last = 0;
+    for (let i = start; i < cells.length; i++) {
+      const v = dayValue(cells[i]);
+      if (v !== last + 1) break;
+      if (v === d) return cells[i];
+      last = v;
+    }
+    return null;
+  }
+
+  // A day element whose own attributes give the whole date (aria-label "Thursday, December 24, 2026",
+  // data-date "2026-12-24") – the surest match when the site has them.
+  function dayByLabel(want, field) {
+    const iso = `${want.y}-${String(want.m + 1).padStart(2, "0")}-${String(want.d).padStart(2, "0")}`;
+    for (const el of deepAll("[aria-label], [title], [data-date], [data-day], [data-value], [datetime], [data-iso]")) {
+      if (el === field || containsDeep(el, field) || containsDeep(field, el) || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) continue;
+      const attrs = ["data-date", "data-day", "data-value", "datetime", "data-iso"].map((a) => el.getAttribute(a) || "");
+      const label = el.getAttribute("aria-label") || el.getAttribute("title") || "";
+      const hit = attrs.some((a) => a.startsWith(iso)) ||
+        (label.length <= 60 && /\b(19|20)\d{2}\b/.test(label) && showsDate(label, want));
+      if (hit && isRendered(el)) return el;
+    }
+    return null;
+  }
+
+  const dayDisabled = (el) => {
+    for (let n = el, i = 0; n && i < 3; i++, n = n.parentElement) {
+      if (isDisabled(n) || DAY_OFF.test(typeof n.className === "string" ? n.className : "")) return true;
+    }
+    return false;
+  };
+
+  // The calendar's next / previous month button: by its name, title or icon class, near the panels.
+  function monthButton(panels, forward) {
+    const words = forward ? NEXT_WORDS : PREV_WORDS;
+    const cells = new Set(panels.flatMap((p) => p.cells));
+    // The box holding every panel, plus two levels up: the arrows sit in the calendar's header, next to it.
+    let root = panels[0].panel;
+    while (!panels.every((p) => containsDeep(root, p.panel)) && root.parentElement && root.parentElement !== document.body) root = root.parentElement;
+    for (let i = 0; i < 2 && root.parentElement && root.parentElement !== document.body; i++) root = root.parentElement;
+    const clickable = deepAll("button, a, [role=button], span, i, div, svg", root)
+      .filter((el) => !cells.has(el) && ![...cells].some((c) => containsDeep(el, c)) && isRendered(el));
+    const named = (el) => {
+      const cls = typeof el.className === "string" ? el.className : el.getAttribute("class") || "";
+      const own = (el.innerText || "").trim();
+      return `${el.getAttribute("aria-label") || ""} ${el.getAttribute("title") || ""} ${own.length <= 3 ? own : ""} ${cls}`;
+    };
+    const hits = clickable.filter((el) => words.test(named(el)) && !(forward ? PREV_WORDS : NEXT_WORDS).test(named(el)));
+    // The outermost clickable match (a button around its icon), not a disabled one.
+    const outer = hits.filter((el) => !hits.some((o) => o !== el && containsDeep(o, el)));
+    return outer.find((el) => !dayDisabled(el)) || (outer.length ? { disabled: true } : null);
+  }
+
+  // Type a date in the box's own format (from its placeholder / current value; else the browser's locale).
+  function dateForBox(box, { y, m, d }) {
+    const hint = `${box.placeholder || ""} ${box.getAttribute("aria-label") || ""} ${fieldInfo(box).label || ""}`;
+    const dd = String(d).padStart(2, "0"), mm = String(m + 1).padStart(2, "0");
+    const f = /\b(dd|mm|yyyy|yy)([/.\- ])(dd|mm)\2(yyyy|yy|dd)\b/i.exec(hint);
+    if (f) {
+      const part = (p) => ({ dd, mm, yyyy: String(y), yy: String(y).slice(2) })[p.toLowerCase()];
+      return [part(f[1]), part(f[3]), part(f[4])].join(f[2]);
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(box.value)) return `${y}-${mm}-${dd}`;
+    return /^en-US/i.test(navigator.language) ? `${mm}/${dd}/${y}` : `${dd}/${mm}/${y}`;
+  }
+
+  async function setDateIn(field, id, isoDate) {
+    const want = parseIsoDate(isoDate);
+    if (!want) throw new Error(`"${isoDate}" isn't a date: give date as YYYY-MM-DD, e.g. 2026-12-24.`);
+    const name = fieldInfo(field).label || labelOf(field) || "the date field";
+    const words = dateWords(want);
+    const done = (how) => {
+      const parts = dateFieldText(field).split(" | ");
+      return `Set [${id}] "${clean(name, 40)}" to ${words}${how} – the field now shows "${clean(parts.find((t) => showsDate(t, want)) || parts[0], 60)}".`;
+    };
+
+    // 1. A real date box: set its value the way a person's typing would.
+    if (field.tagName === "INPUT" && /^(date|datetime-local|month)$/.test(field.type)) {
+      const iso = `${want.y}-${String(want.m + 1).padStart(2, "0")}-${String(want.d).padStart(2, "0")}`;
+      const value = field.type === "month" ? iso.slice(0, 7) : field.type === "datetime-local" ? `${iso}T${(field.value.split("T")[1] || "00:00")}` : iso;
+      await bringIntoView(field);
+      setBoxValue(field, value);
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      if (field.value !== value) throw new Error(`[${id}] refused ${words} (min ${field.min || "–"}, max ${field.max || "–"}).`);
+      return done("");
+    }
+
+    // 2. A calendar: open it (unless one is open), move to the month, click the day.
+    let panels = calendarPanels();
+    if (!panels.length) {
+      const blocked = await clickElement(field, id);
+      if (blocked) throw new Error(`Couldn't open [${id}]: ${blocked}`);
+      panels = await waitFor(() => { const p = calendarPanels(); return p.length ? p : null; }, 2000) || [];
+    }
+    if (panels.length) {
+      const target = want.y * 12 + want.m;
+      const shown = () => panels.map((p) => p.y * 12 + p.m);
+      for (let moves = 0; !shown().includes(target) && moves < 36; moves++) {
+        const first = panels[0];
+        // Month/year dropdowns in the calendar: choose them directly.
+        if (first.monthSel && first.yearSel) {
+          const pick = (sel, text) => {
+            const o = [...sel.options].find((x) => norm(x.text) === norm(text) || monthOf(x.text.trim()) === monthOf(text) && !/^\d/.test(text));
+            if (o) { sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+          };
+          pick(first.yearSel, String(want.y));
+          await window.__krify.settle(150, 800);
+          pick(first.monthSel, MONTHS[want.m]);
+          await window.__krify.settle(150, 800);
+          panels = calendarPanels();
+          if (!shown().includes(target)) throw new Error(`The calendar's month/year lists don't offer ${words}.`);
+          break;
+        }
+        const forward = target > shown()[0];
+        const button = monthButton(panels, forward);
+        const span = panels.map((p) => dateWords({ ...p, d: "" }).trim()).join(" + ");
+        if (!button) throw new Error(`The calendar shows ${span} and Krify can't find its ${forward ? "next" : "previous"}-month button.`);
+        if (button.disabled) throw new Error(`The calendar can't go ${forward ? "past" : "before"} ${span} – ${words} can't be booked/chosen on this site.`);
+        const before = shown().join();
+        await clickElement(button, id);
+        await window.__krify.settle(120, 1000);
+        panels = await waitFor(() => { const p = calendarPanels(); return p.length && p.map((x) => x.y * 12 + x.m).join() !== before ? p : null; }, 1200) || calendarPanels();
+        if (!panels.length || shown().join() === before) {
+          throw new Error(`Clicked the calendar's ${forward ? "next" : "previous"}-month button but it still shows ${span}.`);
+        }
+      }
+      const panel = panels.find((p) => p.y * 12 + p.m === target);
+      const cell = dayByLabel(want, field) || (panel && dayIn(panel, want.d));
+      if (!cell) throw new Error(`The calendar shows ${dateWords({ ...want, d: "" }).trim()} but Krify can't find day ${want.d} in it.`);
+      if (dayDisabled(cell)) throw new Error(`${words} is greyed out in the calendar – the site doesn't allow that date (past, or outside its booking window).`);
+      await clickElement(cell, id);
+      await window.__krify.settle(200, 1500);
+      if (await waitFor(() => showsDate(dateFieldText(field), want), 1500)) return done(" (picked in the calendar)");
+      // The field may be one of several (from/to) or show the date elsewhere: say what we see.
+      return `Clicked ${words} in the calendar, but [${id}] doesn't show it yet (it shows "${clean(dateFieldText(field), 60)}"). ` +
+        "Look at the page: the date may show in another box, or the calendar needs a Done/Apply button.";
+    }
+
+    // 3. No calendar opened: a plain text box – type the date in its own format.
+    if (field.tagName === "INPUT" && !field.readOnly && !isDisabled(field)) {
+      const text = dateForBox(field, want);
+      setBoxValue(field, text);
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      field.dispatchEvent(new FocusEvent("blur"));
+      field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      await window.__krify.settle(200, 1000);
+      if (showsDate(dateFieldText(field), want)) return done(` (typed "${text}")`);
+      throw new Error(`Typed "${text}" into [${id}] but it shows "${clean(dateFieldText(field), 60)}" – the box didn't take it.`);
+    }
+    throw new Error(`[${id}] "${clean(name, 40)}" opened no calendar and can't be typed into. Is it the date field? Look at the page.`);
   }
 
   // a contains b, across shadow-root edges (Node.contains stops at them).

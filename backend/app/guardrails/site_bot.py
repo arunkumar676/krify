@@ -26,6 +26,12 @@ QUESTION = re.compile(r"^\s*(how|what|where|when|why|which|who|whose|is|are|am|d
                       r"may i|tell me|explain)\b|\?\s*$", re.I)
 # Not for the bot: personal details (an e-mail, a phone or card number), a form to fill or a Google Sheet/Doc.
 PERSONAL = re.compile(r"[\w.+-]+@[\w-]+\.\w|\d[\d -]{8,}\d")
+# The plan starts by going to a site: if that isn't the site open now, its bot is the wrong one to ask (real run: the tab
+# was on Amazon, the plan said "Open IRCTC…", and Amazon's Alexa was asked about trains – it said it can't help, and
+# its reply made the next request too big for Groq's 8k limit).
+OPENS = re.compile(r"^\s*(open|go to|visit|navigate to|launch|head to)\b", re.I)
+NOT_A_NAME = {"open", "visit", "launch", "navigate", "head", "the", "and", "site", "website", "page", "home", "homepage",
+              "official", "app", "web", "online", "reliable", "search", "find", "www", "com", "org", "net"}
 
 BOT_FIRST = ("[Krify asked the site's own chat bot first: \"{}\"]\n{}\n"
              "Use this before anything else: if the bot did the task or shows what was asked, report it (say it came from "
@@ -85,11 +91,24 @@ def bot_first_args(state, task_groups):
     task = state.task_text or ""
     if not line or QUESTION.search(task) or PERSONAL.search(task) or {"chatbot", "forms", "sheets"} & set(task_groups):
         return None
+    if plan_leaves_site(state):
+        return None
     goal = (state.goal or task).strip().rstrip(".")
     args = {"question": f"Can you help me with this: {goal}"}
     if "open now" not in line.group(1) and (button := BOT_BUTTON.search(line.group(1))):
         args.update(element=int(button.group(1)), label=button.group(2))
     return args
+
+
+def plan_leaves_site(state):
+    """Does the plan's first step open some other site than the one in the tab? ("Open IRCTC Train Enquiry…" on
+    amazon.in → yes; "Open indigo.in" on goindigo.in → no: one of its names is part of the address.)"""
+    first = str(state.plan[0]) if state.plan else ""
+    if not OPENS.search(first):
+        return False
+    host = re.sub(r"^https?://(www\.|m\.)?", "", (state.current_url or "").lower()).split("/")[0]
+    names = [w for w in re.findall(r"[a-z0-9]+", first.lower()) if len(w) >= 3 and w not in NOT_A_NAME]
+    return bool(host and names) and not any(w in host for w in names)
 
 
 def bot_key(question):

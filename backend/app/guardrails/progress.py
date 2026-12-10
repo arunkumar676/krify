@@ -7,7 +7,7 @@ from app.config import STRUCTURED_VIEW
 from app.context.element_list import layout
 
 # Stuck detector: these always count as progress; clicks/keys count only if the page changed.
-PROGRESS_OPS = {"read_text", "read_article", "read_transcript", "find_text", "sheet_query", "read_cells", "go_to_cell", "type_here", "note", "type", "select_option", "open_url", "new_tab"}
+PROGRESS_OPS = {"read_text", "read_article", "read_transcript", "find_text", "sheet_query", "read_cells", "go_to_cell", "type_here", "note", "type", "select_option", "set_date", "open_url", "new_tab"}
 
 IDLE_LIMIT = 5
 # Scrolling: only scrolls that showed nothing new count against the page (a long list keeps showing

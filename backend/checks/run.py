@@ -33,7 +33,9 @@ ASSERT_JOBS = [("llm_report", "checks.llm_report_check"),
                ("article", "checks.article_check"),
                ("transcript", "checks.transcript_check"),
                ("chat_bot", "checks.chat_check"),
-               ("login_js", "checks.login_js_check")]  # must exit 0; no golden file (login_js needs Chrome: skipped without)
+               ("login_js", "checks.login_js_check"),
+               ("set_date_js", "checks.date_js_check"),
+               ("choose_js", "checks.suggest_js_check")]  # must exit 0; no golden file (login_js needs Chrome: skipped without)
 
 
 def main():
@@ -44,7 +46,8 @@ def main():
     (HERE / "golden").mkdir(exist_ok=True)
     failed = False
     for name, module, extra in JOBS:
-        env = {**os.environ, "PYTHONHASHSEED": "0", "DATABASE_URL": "sqlite://", "MAX_STEPS": "25", **extra}
+        env = {**os.environ, "PYTHONHASHSEED": "0", "DATABASE_URL": "sqlite://", "MAX_STEPS": "25",
+               "KRIFY_TODAY": "2026-12-10", **extra}
         env.pop("REPLAY_VERBOSE", None)
         proc = subprocess.run([sys.executable, "-m", module], cwd=BACKEND, env=env, capture_output=True, text=True)
         out = proc.stdout
