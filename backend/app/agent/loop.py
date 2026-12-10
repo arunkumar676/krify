@@ -49,7 +49,18 @@ from app.tools.ops import (
 )
 from app.verification.changes import change_lines, click_result, opened_site_asked, opened_what_asked, same_page
 from app.verification.article import check_article, note_article_read
-from app.guardrails.site_bot import check_bot_repeat, note_bot_reply
+from app.guardrails.site_bot import (
+    BOT_ASKS,
+    BOT_FIRST,
+    BOT_FIRST_FAILED,
+    MAX_BOT_ANSWERS,
+    bot_answer_messages,
+    bot_asks,
+    bot_first_args,
+    check_bot_repeat,
+    clean_answer,
+    note_bot_reply,
+)
 from app.verification.transcript import check_ask_first, check_transcript, check_transcript_first, note_transcript_read
 from app.verification.claims import check_claims, check_handoff
 from app.verification.facts import WRONG_PAGE, WRONG_PRODUCT, check_facts, missing_models, missing_words
@@ -178,6 +189,60 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
         prompt = system_prompt(self.tool_groups, self.topics)
         self.messages[0]["content"] = f"{prompt}\n\n{where}" if where else prompt
 
+    async def ask_bot_first(self, args):
+        """Bot first (guardrails/site_bot.py): put the task to the site's own chat bot before the AI acts – through
+        do_action, so the element check and Allow/Block apply. The reply (or why it failed) goes to the AI with a fresh
+        page view, kept whole. → the new page view, or None if nothing was asked."""
+        self.state.bot_first_tried = True
+        await self.ui("step", "💬 This site has its own chat bot – asking it first")
+        result, status = await self.do_action("ask_site_bot", args)
+        question = args["question"]
+        self.state.bot_questions.append(question)  # asked once, whatever happened
+        if status != "ok":  # blocked by the user or refused: the AI carries on as planned
+            self.messages.append({"role": "user", "content": BOT_FIRST_FAILED.format(question, result.split("\n")[0])})
+            return None
+        if result.startswith("Error"):
+            text = BOT_FIRST_FAILED.format(question, result.removeprefix("Error: ").split("\n")[0])
+        else:
+            self.state.bot_questions.pop()  # note_bot_reply records it
+            note_bot_reply(self.state, question, result)
+            text = BOT_FIRST.format(question, await self.bot_conversation(result))
+        page = await self.page_view()
+        message = {"role": "user"}
+        self.add_with_page(message, text, page)
+        if not result.startswith("Error"):
+            self.keep_fact(message, text)
+        return page
+
+    async def bot_conversation(self, reply):
+        """The bot asked something back ("just need the return date (or One-way only)"): answer it from the task – a small
+        tool-less AI call picks the answer, `do_action` sends it (Allow/Block still applies) – up to MAX_BOT_ANSWERS times.
+        → the whole exchange as text, for the AI."""
+        exchange = reply
+        for _ in range(MAX_BOT_ANSWERS):
+            if not bot_asks(reply):
+                break
+            report.set_purpose("bot_reply")
+            try:
+                answer_msg, _, tokens = await ask_ai(bot_answer_messages(self.state, reply), None, self.model)
+                self.tokens += tokens
+            except Exception as err:  # optional: the AI still gets the bot's question
+                log.warning("Answering the site's chat bot skipped: %s", err)
+                break
+            finally:
+                report.set_purpose(None)
+            answer = clean_answer(answer_msg.content)
+            if not answer:
+                exchange += "\n[Krify didn't answer: the task doesn't say what the bot asks.]"
+                break
+            reply, status = await self.do_action("ask_site_bot", {"question": answer})
+            if status != "ok" or reply.startswith("Error"):
+                exchange += f"\n[Krify answered \"{answer}\" – it didn't work: {reply.removeprefix('Error: ').split(chr(10))[0]}]"
+                break
+            note_bot_reply(self.state, answer, reply)
+            exchange += f"\n[Krify answered: \"{answer}\"]\n{reply}"
+        return exchange
+
     async def stop_looping(self):
         """Still going in circles after a warning: stop and ask the user instead of burning steps."""
         question, self.state.loop_question = self.state.loop_question, ""
@@ -256,6 +321,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                 self.tool_groups |= added
                 self.refresh_system()
                 await self.ui("step", f"🧰 Tools added for this page: {', '.join(sorted(added))}")
+            if (first := bot_first_args(self.state, task_groups(self.state.task_text))) is not None:
+                page = await self.ask_bot_first(first) or page
             tools = tools_for(self.tool_groups)
             reply, used_model, tokens = await ask_ai(
                 self.messages, tools, model, on_note=lambda t: self.ui("step", t),
@@ -588,6 +655,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                         continue
                     if more:
                         batch_stopped = BATCH_LIMIT if actions_done >= MAX_BATCH else (STEP_FAILED if failed else PAGE_MOVED)
+                    if bot_reply and bot_asks(result):  # the bot asked something back: the AI should answer it
+                        result += BOT_ASKS
                     # Show the AI the page after the last action, so it can check the result.
                     self.add_with_page(tool_msg, result, page, full=failed)
                     if bot_reply:  # the reply is a fact read (fact check), kept whole like a find_text hit

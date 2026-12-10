@@ -138,8 +138,17 @@ def check_unreadable(state):
     return UNREADABLE.format(state.view_error[:150]) if state.unreadable_steps >= UNREADABLE_STEPS else ""
 
 
+def count_bot_steps(state):
+    """Steps taken on a page with the site's own chat bot (the 💬 CHAT BOT line) before asking it. From BOT_HINT_STEPS
+    on, header() shows a tip to ask it. The stuck warning can't do this: on IndiGo the AI alternated find_elements and
+    list scrolls (each scroll changed the page) for 15 steps, so 'no progress' never came – and the bot was never asked."""
+    if not state.bot_questions and re.search(r"^💬 CHAT BOT", state.view_text or "", re.M):
+        state.bot_steps += 1
+
+
 def check_progress(state, name, page_changed):
     """Stuck detector: count steps that don't move the task forward."""
+    count_bot_steps(state)
     progress = name in PROGRESS_OPS or (
         name in ("click", "drag", "hover", "press_key", "go_back", "scroll") and page_changed
     )

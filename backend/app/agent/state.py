@@ -56,6 +56,8 @@ class TaskState:
     bot_questions: list = field(default_factory=list)  # what the bot was asked this task: once each (guardrails/site_bot.py)
     bot_url: str = ""  # the page it was asked on …
     bot_seen_at: int = 0  # … and len(seen) after its reply: a number read on another page later was checked there
+    bot_steps: int = 0  # steps on a page with a 💬 CHAT BOT line before asking it: from 8, header() tips to ask it
+    bot_first_tried: bool = False  # Krify asked the site's bot itself before the AI acted (guardrails/site_bot.py bot_first_args)
     transcript_tried: bool = False  # read_transcript was called this task (check_transcript_first)
     transcript_first_nudged: bool = False  # Ask for a task that wants the exact words was refused once
     page_status: str = ""  # the page's own [Status] line as of the last page view
@@ -104,6 +106,9 @@ class TaskState:
             self.text_urls = set()
             self.submitted = set()
             self.login_tries = {}
+            # the site's chat bot: asked once per task – an answer to ask_user is the same task
+            self.bot_asked, self.bot_questions, self.bot_url, self.bot_seen_at = False, [], "", 0
+            self.bot_steps, self.bot_first_tried = 0, False
         self.idle_steps = 0
         self.last_read = ""
         self.note_warnings = set()
@@ -120,7 +125,6 @@ class TaskState:
         self.article_read, self.article_check_failed = None, False
         self.transcript_read, self.transcript_check_failed = None, False
         self.ask_tried = self.ask_first_nudged = False
-        self.bot_asked, self.bot_questions, self.bot_url, self.bot_seen_at = False, [], "", 0
         self.transcript_tried = self.transcript_first_nudged = False
         self.current_url = ""
         self.scrolls = {}

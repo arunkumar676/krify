@@ -10,7 +10,11 @@ const src = fs.readFileSync(path.join(__dirname, "..", "..", "..", "extension", 
 const a = src.indexOf("  // ---------- the site's own chat bot ----------");
 const b = src.indexOf("  // A rough page type", a);
 assert.ok(a >= 0 && b > a, "chat bot section markers not found in content.js");
-const code = src.slice(a, b);
+// chatWidget also uses the open-chat-window helpers of the ask_site_bot section (chatBox, chatPanel, botBoxName).
+const c = src.indexOf("  // ---------- asking the site's own chat bot (ask_site_bot) ----------");
+const d = src.indexOf("  function articleHead(a) {", c);
+assert.ok(c >= 0 && d > c, "ask_site_bot section markers not found in content.js");
+const code = src.slice(a, b) + src.slice(c, d);
 
 // el: { tag, text, href, role, aria, id, cls, float } → a numbered element as numberElements makes it.
 let nextId = 0;
@@ -22,8 +26,21 @@ function item({ tag = "BUTTON", text = "", href = null, role = null, aria = null
   return { id: nextId, el, text: `${kind} "${text}"` };
 }
 
+// An open chat window: a text box with this placeholder inside a panel (role: "dialog", or "" = a plain box) with a heading.
+function chatWindow({ placeholder = "Ask me anything...", role = "dialog", heading = "IndiGo 6Eskai" } = {}) {
+  const panel = {
+    tagName: "DIV", parentElement: null, isShell: !!role, getAttribute: (k) => (k === "role" ? role || null : null),
+    querySelectorAll: () => [{ textContent: heading }],
+  };
+  return {
+    tagName: "TEXTAREA", disabled: false, readOnly: false, parentElement: panel, getClientRects: () => [1],
+    getAttribute: (k) => (k === "placeholder" ? placeholder : null),
+  };
+}
+
 // frames: [{ src, title, name, id, w, h, shown }] in the page; inFrame: the frame's own address (a widget's frame).
-function detect(numbered, { frames = [], inFrame = null } = {}) {
+// boxes: text boxes on the page (chatWindow()).
+function detect(numbered, { frames = [], inFrame = null, boxes = [] } = {}) {
   const els = frames.map((f) => ({
     tagName: f.tag || "IFRAME", src: f.src || "", title: f.title || "", name: f.name || "", id: f.id || "",
     shown: f.shown !== false, getBoundingClientRect: () => ({ width: f.w ?? 60, height: f.h ?? 60 }),
@@ -31,12 +48,20 @@ function detect(numbered, { frames = [], inFrame = null } = {}) {
   const top = {};
   const window = inFrame ? {} : top;
   const location = inFrame ? new URL(inFrame) : new URL("https://www.example.com/");
-  const document = { querySelectorAll: () => els };
+  const document = { body: {}, documentElement: {}, querySelectorAll: (sel) => (sel.includes("textarea") ? boxes : els) };
   const floating = (el) => el.float;
   const isRendered = (el) => el.shown;
-  const run = new Function("window", "top", "location", "document", "floating", "isRendered", "numbered",
-    `${code}\nreturn chatWidget(numbered);`);
-  return run(window, top, location, document, floating, isRendered, numbered);
+  const squash = (t) => String(t || "").replace(/\s+/g, " ").trim();
+  const getComputedStyle = () => ({ position: "static" });
+  // Stand-ins for content.js's component-aware helpers (site_bot_test.js tests a box inside a component).
+  const parentOf = (el) => el.parentElement || null;
+  const deepAll = (sel, root = document) => (root === document ? document.querySelectorAll(sel) : root.querySelectorAll?.(sel) || []);
+  const closestDeep = (el) => { for (let p = el; p; p = parentOf(p)) if (p.isShell) return p; return null; };
+  const shadowOf = () => null;
+  const run = new Function("window", "top", "location", "document", "floating", "isRendered", "numbered", "squash",
+    "getComputedStyle", "deepAll", "parentOf", "closestDeep", "shadowOf", `${code}\nreturn chatWidget(numbered);`);
+  return run(window, top, location, document, floating, isRendered, numbered, squash, getComputedStyle,
+    deepAll, parentOf, closestDeep, shadowOf);
 }
 
 const out = {};
@@ -120,6 +145,21 @@ const out = {};
   const got = detect([f1, f2, s]);
   assert.deepEqual(got.ids, [s.id, f1.id]);
   out.order = true;
+}
+
+// 8b. IndiGo: 6Eskai is ALREADY OPEN as a dialog with "Ask me anything..." and nothing named "chat" around it – it is
+//     the bot, open (Krify once closed it as an obstacle). The dialog's heading names it.
+{
+  assert.deepEqual(detect([item({ text: "Close" })], { boxes: [chatWindow()] }), { name: "IndiGo 6Eskai", ids: [], open: true });
+  out.open_window = true;
+}
+
+// 8c. Not every box is a chat window: a newsletter box in a dialog, a search box, "Ask me anything" outside any panel.
+{
+  assert.equal(detect([], { boxes: [chatWindow({ placeholder: "Your email address" })] }), "");
+  assert.equal(detect([], { boxes: [chatWindow({ placeholder: "Search flights" })] }), "");
+  assert.equal(detect([], { boxes: [chatWindow({ role: "" })] }), "", "a chat-like box outside any dialog / side panel");
+  out.not_a_window = true;
 }
 
 // 9. Nothing chat-like: "".

@@ -532,9 +532,12 @@ export const operations = {
       }
       await sleep(500);
     }
+    // Say what WAS there, so a miss can be fixed from the log rather than guessed (6Eskai's box was in a component).
+    const seen = await callInPage("chatBoxReport", [], null, first).catch(() => "");
+    const why = seen ? ` (Text boxes Krify saw: ${seen}.)` : "";
     throw new Error(element == null
-      ? "No open chat box on this page. Give element = the [n] from the 💬 CHAT BOT line, to open the chat first."
-      : `Clicked [${element}], but no chat box with a place to type appeared. Look at the page: the chat may need a choice first (a menu of topics), or it isn't a chat bot.`);
+      ? `No open chat box on this page. Give element = the [n] from the 💬 CHAT BOT line, to open the chat first.${why}`
+      : `Clicked [${element}], but no chat box with a place to type appeared. Look at the page: the chat may need a choice first (a menu of topics), or it isn't a chat bot.${why}`);
   },
   // A YouTube video's transcript by numbered parts (content.js readTranscript: opens "Show transcript", reads, closes it).
   read_transcript: ({ from = null, to = null, whole = false } = {}) => callInPage("readTranscript", [from, to, whole === true], null, 0),
