@@ -680,6 +680,23 @@ def station_box(browser, args):
 
 
 @scenario
+def type_auto_choose():
+    # The AI types into a suggestion box (menu▸) without choose – the real IRCTC run typed "Rajahmundry", never clicked
+    # "RAJAHMUNDRY - RJY", and the search failed. Krify adds choose = the text, so the suggestion is picked in the same
+    # call; a box with no list after all keeps the typed text and isn't an error.
+    def typed(browser, args):
+        if args.get("element") == 6:
+            return Exception('Typed "Nowhere" into [6] but no suggestion list appeared – try fewer letters.')
+        return station_box(browser, args)
+    return Scenario("type_auto_choose", "trains", ["put kaikalur in the from box, and nowhere in the to box"], plans=[""],
+                    handlers={"type": typed}, replies=[
+        tool("type", element=5, label="Enter From station. Input is Mandatory.", text="Kaikalur"),
+        tool("type", element=6, label="Enter To station. Input is Mandatory.", text="Nowhere"),
+        tool("done", summary="From is KAIKALUR - KKLR and To has Nowhere typed in."),
+    ])
+
+
+@scenario
 def fill_form_search_trains():
     # IRCTC in ONE fill_form: the From/To boxes open suggestion lists → type with choose (the value, or the AI's choose);
     # the DD/MM/YYYY box gets set_date; then "Search Trains". A search is never the end by itself: the AI reads the

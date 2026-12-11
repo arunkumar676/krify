@@ -34,7 +34,7 @@ NAVIGATION = """- To click/type something not listed ("N more elements not shown
 - Canvas, charts, maps (no element number) can't be clicked or read: say so.
 - Not found after a few screens: note "not found", move on."""
 
-# Dropdown fields (select_option is a basic tool, and list filters use it outside forms too).
+# dropdowns: select_option – dropdown fields, and the list filters that use it (sent only when the page has one).
 DROPDOWNS = """- Dropdowns (a select, or a "clickable" field like "Select a contact"): ALWAYS select_option(element=the field, option=its text) – never click the field or its options. Unknown options: guess; a miss lists the real ones – pick one (dummy/test: any) or ask_user. One at a time, top to bottom (a disabled one opens after an earlier one is chosen)."""
 
 # ---- Blocks of optional tool groups: sent only when the group is (see BY_GROUP) ----
@@ -136,8 +136,9 @@ BY_GROUP["reading"] = READING
 BY_GROUP["login"] = LOGIN
 BY_GROUP["chatbot"] = CHATBOT
 BY_GROUP["dates"] = DATES
+BY_GROUP["dropdowns"] = f"{DROPDOWNS}\n{LISTS}"
 # Always sent: the start of the "Rules:" list (CORE has the heading, the rest continue it).
-ALWAYS = [CORE, NAVIGATION, DROPDOWNS, LISTS, ANSWERS]
+ALWAYS = [CORE, NAVIGATION, ANSWERS]
 
 
 # Rule blocks that depend on what the task is about, not on a tool group: sent when the task's words or the

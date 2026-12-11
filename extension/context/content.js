@@ -4570,6 +4570,37 @@ if (!window.__krify) {
     return /^en-US/i.test(navigator.language) ? `${mm}/${dd}/${y}` : `${dd}/${mm}/${y}`;
   }
 
+  // A calendar left open after the day was picked covers the page (IRCTC: it sat over "Search Trains", and the AI spent 8
+  // requests on Escape / "Close" / scrolling). Close it the ways a person would: Escape, its own Done/Close button, a click
+  // on empty page; '' once it's gone, else a sentence for the AI. The date stays picked.
+  const CALENDAR_CLOSE = /^\s*(done|ok|apply|close|×|✕|x)\s*$/i;
+  async function closeCalendar(field) {
+    const gone = () => !calendarPanels().length;
+    if (gone()) return "";
+    const escape = (el) => { for (const type of ["keydown", "keyup"]) el?.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, bubbles: true })); };
+    escape(field);
+    escape(document.activeElement);
+    if (await waitFor(gone, 400)) return "";
+    // Its own Done / Close button (inside the calendar's box: the panels and a little around them).
+    let box = calendarPanels()[0]?.panel;
+    for (let i = 0; box && i < 3; i++) box = box.parentElement || box;
+    const button = box && [...box.querySelectorAll("button, [role=button], a")]
+      .find((b) => isRendered(b) && CALENDAR_CLOSE.test(b.innerText || labelOf(b) || ""));
+    if (button) {
+      button.click();
+      if (await waitFor(gone, 600)) return "";
+    }
+    // A click on empty page (most pickers close on an outside click), then focus leaves the field.
+    const blank = document.body;
+    for (const type of ["mousedown", "mouseup", "click"]) {
+      blank.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 2, clientY: Math.max(2, innerHeight - 2) }));
+    }
+    field.blur?.();
+    field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    if (await waitFor(gone, 600)) return "";
+    return "The calendar is still open on top of the page: close it (Escape or a click outside it) before clicking what it covers.";
+  }
+
   async function setDateIn(field, id, isoDate) {
     const want = parseIsoDate(isoDate);
     if (!want) throw new Error(`"${isoDate}" isn't a date: give date as YYYY-MM-DD, e.g. 2026-12-24.`);
@@ -4636,7 +4667,10 @@ if (!window.__krify) {
       if (dayDisabled(cell)) throw new Error(`${words} is greyed out in the calendar – the site doesn't allow that date (past, or outside its booking window).`);
       await clickElement(cell, id);
       await window.__krify.settle(200, 1500);
-      if (await waitFor(() => showsDate(dateFieldText(field), want), 1500)) return done(" (picked in the calendar)");
+      if (await waitFor(() => showsDate(dateFieldText(field), want), 1500)) {
+        const open = await closeCalendar(field);
+        return done(" (picked in the calendar)") + (open ? ` ${open}` : "");
+      }
       // The field may be one of several (from/to) or show the date elsewhere: say what we see.
       return `Clicked ${words} in the calendar, but [${id}] doesn't show it yet (it shows "${clean(dateFieldText(field), 60)}"). ` +
         "Look at the page: the date may show in another box, or the calendar needs a Done/Apply button.";

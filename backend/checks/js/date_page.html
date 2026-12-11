@@ -41,7 +41,7 @@
 
   // A. IRCTC-like (PrimeNG): a read-only "DD/MM/YYYY" box opens one month with icon-only prev/next links;
   //    days before 10 Dec 2026 are greyed; a pick writes 24/12/2026 into the box and closes the calendar.
-  function irctc() {
+  function irctc(stays = false) {
     set(`<label>Journey date <input id="jd" readonly placeholder="DD/MM/YYYY" value="10/12/2026"></label><div id="pop"></div>`);
     let shown = { y: 2026, m: 11 };
     const pop = document.getElementById("pop"), box = document.getElementById("jd");
@@ -62,9 +62,11 @@
       if (day && !day.closest(".p-disabled")) {
         const [y, m, d] = day.dataset.pick.split("-").map(Number);
         box.value = `${String(d).padStart(2, "0")}/${String(m + 1).padStart(2, "0")}/${y}`;
-        pop.innerHTML = "";
+        if (!stays) pop.innerHTML = "";
       }
     });
+    // The real IRCTC calendar stays open after a day is picked, and closes on a click outside it (not on Escape).
+    if (stays) document.addEventListener("mousedown", (e) => { if (!pop.contains(e.target) && e.target !== box) pop.innerHTML = ""; });
   }
   irctc();
   out.irctc_feb = await attempt(async () => k.setDate(await idOf("#jd"), "2027-02-24"));
@@ -72,6 +74,10 @@
   irctc();
   out.irctc_same_month = await attempt(async () => k.setDate(await idOf("#jd"), "2026-12-24"));
   out.irctc_same_value = document.getElementById("jd").value;
+  irctc(true);
+  out.irctc_stays = await attempt(async () => k.setDate(await idOf("#jd"), "2026-12-24"));
+  out.irctc_stays_value = document.getElementById("jd").value;
+  out.irctc_stays_closed = document.getElementById("pop").innerHTML === "";
   irctc();
   out.irctc_past = await attempt(async () => k.setDate(await idOf("#jd"), "2026-12-05"));
   out.irctc_bad = await attempt(async () => k.setDate(await idOf("#jd"), "24/12/2026"));

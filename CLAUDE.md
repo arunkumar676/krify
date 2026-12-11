@@ -95,9 +95,13 @@ this install's recorded calls only (History rows and their saved totals stay; th
 
 ### System prompt by tool group (`backend/app/context/prompt.py`)
 
-The rules are category blocks. `ALWAYS` blocks (core, navigation with basic tools, dropdowns, filtered lists, answers,
-facts, safety) are always sent; a block about an optional tool group (`BY_GROUP`: forms, tabs, sheets, mouse, look,
-lists, media, login – same names and order as `TOOL_GROUPS`) is sent exactly when that group's tools are. `system_prompt(groups)`
+The rules are category blocks. `ALWAYS` blocks (core, navigation with basic tools, answers, facts, safety) are always
+sent; a block about an optional tool group (`BY_GROUP`: forms, tabs, sheets, mouse, look, lists, media, reading, login,
+chatbot, dates, dropdowns – same names and order as `TOOL_GROUPS`) is sent exactly when that group's tools are.
+`dropdowns` (`select_option` + the dropdown and filtered-list rules, ~1.3k characters) used to be basic; now
+`page_groups()` adds it when the view has a select/dropdown/combobox line, `(options: …)`, an open DROPDOWN LIST or a
+"Select …" clickable field (`DROPDOWN_FIELD` in `loop.py`), or a form – or the task's words do (select/choose/filter/sort…).
+A page without one (YouTube, Google, articles) sends ~8% fewer tokens per step; Amazon's "Search in" select still adds it. `system_prompt(groups)`
 takes `Agent.tool_groups` (`None` = every block) and `Agent.refresh_system()` rebuilds `messages[0]` whenever
 `tool_groups` changes (in `run()`, when `page_groups()` adds one, and in `more_tools`) – the tool list changes at
 the same moment, so no extra prompt-cache miss. A rule must never name a tool that isn't sent: put a sentence that
@@ -282,13 +286,19 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   suggestion (`nearOption`: edit-distance likeness ≥ 0.75 to its name or a run of its words, 0.1 ahead of the next –
   "Kaikaluru" → "KAIKALUR - KKLR") is chosen, and the result says it was the closest; near two ("Samarlakot": SAMALKOT JN and
   SAMALKOT TOWN) is a miss.
+  A plain `type` (no `choose`, no `submit`) into a box whose line says it opens a list (`SUGGESTS`, not a search box) gets
+  `choose` = its text added in code (`auto_choose` in `tools/form_fill.py`, called in the `run()` dispatch; "no suggestion
+  list appeared" then counts as typed): in a real IRCTC run the AI typed "Rajahmundry", never clicked the suggestion, and the
+  first search failed (replay `type_auto_choose`).
   A successful choice goes into `state.seen` (fact check), like `set_date`. Before this, IRCTC's From/To took ~12 of 25 steps.
   Tests: `checks/suggest_js_check.py` (real code on fake boxes) + replay `type_choose_suggestion`.
 - **Dates in one call (`set_date`, group `dates`)** – `setDateIn` in `content.js`: a real date box gets its value set; else it
   opens the calendar, reads each month panel (a day-number grid under a "December 2026" heading, or month/year dropdowns),
   clicks next/prev (found by name, title or icon class) until the month shows, clicks the day (by its aria-label/data-date when
   it has one, else by number inside that month's own run of days) and reads the field back; a box with no calendar gets the
-  date typed in its placeholder's format. Greyed-out days and calendars that can't reach the month are errors the AI must
+  date typed in its placeholder's format. After the day is picked, `closeCalendar` closes a calendar that stays open
+  (Escape, its own Done/Close button, a click on empty page; else the result says it is still open): IRCTC's sat over
+  "Search Trains" and the AI spent 8 requests trying to close it. Greyed-out days and calendars that can't reach the month are errors the AI must
   report. Sent when the view has a date field (`DATE_FIELD` in `loop.py`) or the task names a date (`TASK_WORDS`). The AI
   didn't know today's date (IRCTC: it typed "24/12/2024" in December 2026), so `today_line()` (`prompt.py`) goes into the
   system message and the planner's context; `KRIFY_TODAY` fixes it for `checks/run.py`. Before this the IRCTC train task

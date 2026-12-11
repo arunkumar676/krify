@@ -16,6 +16,7 @@ from app.context.view import ContextMixin
 from app.guardrails import safety
 from app.guardrails.choices import language_question
 from app.guardrails.searching import check_search, note_search
+from app.tools.form_fill import NO_LIST, auto_choose
 from app.guardrails.forms import form_not_sent
 from app.guardrails.login import check_login_wall, check_password_ask, is_login_ask, needs_sign_in
 from app.guardrails.permission import PLAN_NOT_APPROVED, GuardrailsMixin
@@ -73,6 +74,11 @@ log = logging.getLogger("krify")
 # An element line of the view that is a date field (page_groups → the "dates" group, set_date).
 DATE_FIELD = re.compile(r"^[^\n]*\[\d+\][^\n]*\b(dates?|datetime(-local)?|calendar|dd\s*/\s*mm|mm\s*/\s*dd|yyyy|check-?in|check-?out|"
                         r"departure|depart on|return on|journey|dob|birth ?day|date of birth)\b", re.I | re.M)
+
+# A dropdown in the view (page_groups → the "dropdowns" group, select_option): a select / dropdown / combobox line, its
+# options, an open dropdown list, or a "Select a …" / "Choose …" field.
+DROPDOWN_FIELD = re.compile(r'\[\d+\] (select|dropdown|combobox|listbox) "|\(options: |DROPDOWN LIST|'
+                            r'\[\d+\] clickable "(select|choose|pick)\b', re.I)
 
 DONE_TOO_EARLY ="Not sent: check the page after your steps first, then call done."
 SAME_PLAN = "That's the same plan you already have – no need to repeat it. Continue with the next step."
@@ -186,6 +192,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
             groups.add("chatbot")  # the site has its own chat bot: ask_site_bot asks it in one call
         if DATE_FIELD.search(view):
             groups.add("dates")  # a date field / calendar: set_date sets it in one call
+        if self.state.form or DROPDOWN_FIELD.search(view) or DROPDOWN_FIELD.search(self.state.elements or ""):
+            groups.add("dropdowns")  # a dropdown or a form: select_option picks from it in one call
         return groups
 
     def refresh_system(self):
@@ -622,8 +630,15 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     before = (self.state.current_url, self.state.elements)
                     open_list = self.state.open_list  # a dropdown list open before the click: did it get a choice?
                     clicked = safety.element_line(self.state.elements, args.get("element")) if name == "click" else ""
+                    # Typing into a suggestion box: pick the suggestion in the same call (the AI forgets to).
+                    asked = args
+                    if name == "type":
+                        args = auto_choose(self.state, args)
+                    auto = args is not asked
                     # Later steps of a batch are checked against the view the AI sent them from.
                     result, status = await self.do_action(name, args, seen=seen if actions_done else None)
+                    if auto and status == "ok" and NO_LIST in result:  # no list after all: the typed text is the value
+                        result = f'Typed "{args["text"]}" into [{args.get("element")}] (no suggestion list appeared).'
                     if status != "ok":
                         self.messages.append({**tool_msg, "content": result})
                         check_progress(self.state, name, False)

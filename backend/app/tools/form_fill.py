@@ -93,14 +93,32 @@ def is_checked(state, element_id):
     return "(checked)" in line
 
 
+def field_line(state, element_id):
+    """The element's flat line plus its page-view line (the flat line has no states such as "(menu▸)")."""
+    shown = re.search(rf"^\s*\[{element_id}\] .*$", state.view_text or "", re.M)
+    return f"{safety.element_line(state.elements, element_id)} {shown.group(0) if shown else ''}"
+
+
+def auto_choose(state, args):
+    """A plain type into a box that opens a suggestion list (IRCTC From/To, IndiGo cities) → the same type with
+    choose = its text, so the suggestion is clicked in the same call. In a real run the AI typed "Rajahmundry",
+    never clicked "RAJAHMUNDRY - RJY", and the search failed (a box like that stays empty until one is clicked).
+    Not with submit, a choose of its own, or a search box (Amazon's/Google's suggestions are optional)."""
+    text = str(args.get("text") or "").strip()
+    if args.get("choose") or args.get("submit") or not text or len(text) > 60:
+        return args
+    line = field_line(state, args.get("element"))
+    if not SUGGESTS.search(line) or not re.search(r"\b(input|combobox|textbox)\b", line) or re.search(r"search", line, re.I):
+        return args
+    return {**args, "choose": text}
+
+
 def step_for(state, element_id, field, kind, value, choose=""):
     """The action that puts `value` into the field → (op, args) or (None, reason it can't be done).
     A date box with a YYYY-MM-DD value → set_date; a text box that opens a suggestion list → type with choose
     (the AI's `choose`, else the value itself)."""
     label = element_label(state.elements, element_id) or (field or {}).get("label", "")
-    # The flat line has no states; the page view's line has "(menu▸)" for a box that opens a list.
-    shown = re.search(rf"^\s*\[{element_id}\] .*$", state.view_text or "", re.M)
-    line = f"{safety.element_line(state.elements, element_id)} {shown.group(0) if shown else ''}"
+    line = field_line(state, element_id)
     if ISO_DATE.match(value) and kind in ("date", "text") and (kind == "date" or DATE_WORDS.search(f"{label} {line}")):
         return "set_date", {"element": element_id, "label": label, "date": value.strip()}
     if kind == "text" and (choose or SUGGESTS.search(line)):

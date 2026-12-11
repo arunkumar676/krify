@@ -54,6 +54,9 @@ ok("irctc_feb", "24 Feb 2027", "picked in the calendar", '"24/02/2027"')  # two 
 assert out["irctc_feb_value"] == "24/02/2027"
 ok("irctc_same_month", '"24/12/2026"')
 assert out["irctc_same_value"] == "24/12/2026"
+ok("irctc_stays", '"24/12/2026"')  # a calendar that stays open after the pick is closed (it covered "Search Trains")
+assert out["irctc_stays_value"] == "24/12/2026" and out["irctc_stays_closed"], out["irctc_stays"]
+assert "still open" not in out["irctc_stays"]["value"]
 refused("irctc_past", "greyed out")
 refused("irctc_bad", "YYYY-MM-DD")
 ok("indigo_second_panel", "20 Jan 2027", "Wed, 20 Jan")  # the second of two shown months
