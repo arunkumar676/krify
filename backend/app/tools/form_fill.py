@@ -103,11 +103,16 @@ def auto_choose(state, args):
     """A plain type into a box that opens a suggestion list (IRCTC From/To, IndiGo cities) → the same type with
     choose = its text, so the suggestion is clicked in the same call. In a real run the AI typed "Rajahmundry",
     never clicked "RAJAHMUNDRY - RJY", and the search failed (a box like that stays empty until one is clicked).
-    Not with submit, a choose of its own, or a search box (Amazon's/Google's suggestions are optional)."""
+    Not with submit, a choose of its own, or a search box (Amazon's/Google's suggestions are optional); a search box typed
+    with Enter loses a choose the AI gave it."""
     text = str(args.get("text") or "").strip()
+    line = field_line(state, args.get("element"))
+    if args.get("choose") and args.get("submit") and re.search(r"search", line, re.I):
+        # A search box with Enter: the typed words ARE the search. Amazon: choose clicked the suggestion
+        # "wireless mouse hp" and the results were for that (real run) – so no suggestion is picked.
+        return {k: v for k, v in args.items() if k != "choose"}
     if args.get("choose") or args.get("submit") or not text or len(text) > 60:
         return args
-    line = field_line(state, args.get("element"))
     if not SUGGESTS.search(line) or not re.search(r"\b(input|combobox|textbox)\b", line) or re.search(r"search", line, re.I):
         return args
     return {**args, "choose": text}

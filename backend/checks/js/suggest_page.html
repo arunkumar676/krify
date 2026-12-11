@@ -92,6 +92,19 @@
     <button aria-label="Close dialog">×</button></div>`;
   out.junk_names = (await k.getPageModel()).elements.map((e) => e.text);
 
+  // G. A "modal" that doesn't cover the page: IRCTC's train-list filters (aria-modal, beside the results) are not a
+  //    pop-up; a real one (a full-screen backdrop with a box in the middle) still is.
+  document.body.innerHTML = `<div style="display:flex">
+    <div role="dialog" aria-modal="true" aria-label="Filters" style="width:220px"><h3>JOURNEY CLASS</h3>
+      <label><input type="checkbox" checked> Sleeper (SL)</label></div>
+    <main style="flex:1;height:900px"><h2>9 Results</h2><button>Book Now</button></main></div>`;
+  out.filter_modal = (await k.getPageModel()).sections.filter((x) => x.kind === "dialog").map((x) => x.modal);
+  document.body.innerHTML = `<main style="height:900px"><button>Book Now</button></main>
+    <div style="position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center">
+      <div role="dialog" aria-modal="true" aria-label="Session expired" style="width:300px;height:150px;background:#fff">
+        <button>OK</button></div></div>`;
+  out.real_modal = (await k.getPageModel()).sections.filter((x) => x.kind === "dialog").map((x) => x.modal);
+
   document.body.innerHTML = "";
   const pre = document.createElement("pre");
   pre.id = "result";

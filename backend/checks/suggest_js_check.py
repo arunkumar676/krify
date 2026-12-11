@@ -69,4 +69,6 @@ assert 'button "हिंदी"' in names and 'button "English"' in names, name
 assert "SafeValue" not in names and "Aadhaar" not in names, names
 assert '"Close dialog"' in names, names  # a real aria-label still names its button
 print("ok junk_aria_label")
-
+assert out["filter_modal"] == [False], out["filter_modal"]  # a side panel marked aria-modal doesn't cover the page
+assert out["real_modal"] == [True], out["real_modal"]  # a box over a full-screen backdrop does
+print("ok modal_covers_page")

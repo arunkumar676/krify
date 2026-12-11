@@ -637,7 +637,7 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
                     asked = args
                     if name == "type":
                         args = auto_choose(self.state, args)
-                    auto = args is not asked
+                    auto = bool(args.get("choose")) and not asked.get("choose")  # Krify added the choose
                     # Later steps of a batch are checked against the view the AI sent them from.
                     result, status = await self.do_action(name, args, seen=seen if actions_done else None)
                     if auto and status == "ok" and NO_LIST in result:  # no list after all: the typed text is the value

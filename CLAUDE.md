@@ -296,7 +296,8 @@ Key mechanics worth knowing before touching the loop (they live in the layer mod
   A plain `type` (no `choose`, no `submit`) into a box whose line says it opens a list (`SUGGESTS`, not a search box) gets
   `choose` = its text added in code (`auto_choose` in `tools/form_fill.py`, called in the `run()` dispatch; "no suggestion
   list appeared" then counts as typed): in a real IRCTC run the AI typed "Rajahmundry", never clicked the suggestion, and the
-  first search failed (replay `type_auto_choose`).
+  first search failed (replay `type_auto_choose`). The other way round, a search box typed with Enter loses a `choose`
+  the AI gave it: Amazon picked the suggestion "wireless mouse hp" (replay `search_box_no_choose`).
   A successful choice goes into `state.seen` (fact check), like `set_date`. Before this, IRCTC's From/To took ~12 of 25 steps.
   Tests: `checks/suggest_js_check.py` (real code on fake boxes) + replay `type_choose_suggestion`.
 - **Dates in one call (`set_date`, group `dates`)** – `setDateIn` in `content.js`: a real date box gets its value set; else it
@@ -455,7 +456,9 @@ such as product tiles or table rows, with title/price/rating/badges) and element
 states such as disabled/required/invalid/expanded, `aria-describedby` hints, table column). On-screen
 elements are collected first, then the rest, up to a cap and a time limit. `backend/app/context/pageview.py`
 decides what the AI sees, in design order: open pop-ups first (🔲; behind a modal the page is one line per
-part; a "dialog" whose elements are all off to the side is a closed slide-in menu, e.g. Amazon's "☰ All" with only "Close
+part – a "modal" only counts when it covers the middle of the screen, the box itself or a full-screen backdrop
+(`coversPage` in `content.js`): IRCTC's train-list filters are aria-modal dialogs beside the results, and as a pop-up that
+"covers the page" the AI spent 7 requests trying to close them (`checks/suggest_js_check.py` modal_covers_page); a "dialog" whose elements are all off to the side is a closed slide-in menu, e.g. Amazon's "☰ All" with only "Close
 menu", and is listed as an ordinary part – as a pop-up it "covered the page" and plans began "Close the pop-up"), then the page's parts as laid out (┌ TOP BAR, NAV, LEFT SIDEBAR/SIDEBAR, MAIN, RIGHT COLUMN, EMBEDDED PAGE,
 FOOTER – `_region()`, from landmarks plus each section's `box` and the page `width` sent by content.js), a
 `⚠ ALERTS` line for the site's own messages, and every element in one shape, `[n] role "label" = "value" (states)`

@@ -1102,6 +1102,21 @@ if (!window.__krify) {
   const PRICE = /(?:₹|Rs\.?\s?|INR\s?|\$|€|£|¥)\s?\d[\d,]*(?:\.\d{1,2})?/;
   const BADGES = /\b(Sponsored|Out of stock|Currently unavailable|Sold out|Best ?seller|Limited time deal|Deal of the day|Amazon's Choice|Only \d+ left(?: in stock)?)\b/gi;
 
+  // Does a "modal" really cover the page? IRCTC's train-list filters ("JOURNEY CLASS" checkboxes) are marked as modal
+  // dialogs while sitting beside the results: called a pop-up that "covers the page", the AI spent 7 requests trying to
+  // close it. A real one is what's at the middle of the screen (the box itself, or a full-screen backdrop over the page).
+  function coversPage(node) {
+    const r = node.getBoundingClientRect();
+    if (!r.width || !r.height) return true; // can't tell: trust the page's own word
+    const hit = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+    if (!hit || containsDeep(node, hit) || containsDeep(hit, node)) return true;
+    for (let el = hit; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      const b = el.getBoundingClientRect();
+      if (getComputedStyle(el).position === "fixed" && b.width >= innerWidth * 0.8 && b.height >= innerHeight * 0.8) return true;
+    }
+    return false;
+  }
+
   // Is this node the start of a section? → { kind, modal } or null.
   function sectionKind(node) {
     if (node.nodeType !== 1) return null;
@@ -1115,7 +1130,7 @@ if (!window.__krify) {
       } catch {
         // older Chrome: no :modal
       }
-      return { kind: role === "menu" || role === "listbox" ? "menu" : "dialog", modal };
+      return { kind: role === "menu" || role === "listbox" ? "menu" : "dialog", modal: modal && coversPage(node) };
     }
     const nested = () => node.parentElement?.closest("article, section, main, aside, [role=main], [role=article]");
     if (role === "banner" || (tag === "HEADER" && !role && !nested())) return { kind: "header" };

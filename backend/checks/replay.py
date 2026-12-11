@@ -722,6 +722,17 @@ def type_auto_choose():
 
 
 @scenario
+def search_box_no_choose():
+    # The AI typed into Amazon's search box with Enter AND choose: Krify clicked the suggestion "wireless mouse hp" and
+    # the results were for that (real run). A search box with Enter never picks a suggestion: choose is dropped.
+    return Scenario("search_box_no_choose", "shop", ["search amazon for wireless mouse"], plans=[""], replies=[
+        tool("type", element=3, label="Search Amazon.in", text="wireless mouse", submit=True, choose="wireless mouse"),
+        tool("done", summary="Searched Amazon for wireless mouse."),
+        tool("done", summary="Searched Amazon for wireless mouse."),  # the claim check sends the first back once
+    ])
+
+
+@scenario
 def fill_form_search_trains():
     # IRCTC in ONE fill_form: the From/To boxes open suggestion lists → type with choose (the value, or the AI's choose);
     # the DD/MM/YYYY box gets set_date; then "Search Trains". A search is never the end by itself: the AI reads the
