@@ -30,7 +30,8 @@ def bot_note(text, state):
     if BOT_REFUSED.search(reply) and not re.search(r"\d{3}", reply.split("\n", 1)[-1]):
         return text
     later = state.seen[state.bot_seen_at:]
-    if state.current_url != state.bot_url and re.search(r"\d{3}", text or "") and not unexplained_numbers(text, later):
+    if state.current_url != state.bot_url and not unexplained_numbers(text, later):
+        # Krify went on to another page and its answer is what it did or read there ("searched and sorted"): not the bot's.
         return text
     return text + BOT_NOTE
 

@@ -72,7 +72,8 @@ from app.verification.ui_state import add_toasts, blocking_status, check_ui_stat
 
 log = logging.getLogger("krify")
 # An element line of the view that is a date field (page_groups → the "dates" group, set_date).
-DATE_FIELD = re.compile(r"^[^\n]*\[\d+\][^\n]*\b(dates?|datetime(-local)?|calendar|dd\s*/\s*mm|mm\s*/\s*dd|yyyy|check-?in|check-?out|"
+# Only a field or button (a box, a picker) – not a link or text that mentions a date (Flipkart's home page got set_date).
+DATE_FIELD = re.compile(r"^[^\n]*\[\d+\] (input|textbox|combobox|clickable|button|dropdown|date\w*|picker)\b[^\n]*\b(dates?|datetime(-local)?|calendar|dd\s*/\s*mm|mm\s*/\s*dd|yyyy|check-?in|check-?out|"
                         r"departure|depart on|return on|journey|dob|birth ?day|date of birth)\b", re.I | re.M)
 
 # A dropdown in the view (page_groups → the "dropdowns" group, select_option): a select / dropdown / combobox line, its
@@ -192,6 +193,8 @@ class Agent(ToolsMixin, GuardrailsMixin, ContextMixin, MemoryMixin, OutputMixin)
             groups.add("chatbot")  # the site has its own chat bot: ask_site_bot asks it in one call
         if DATE_FIELD.search(view):
             groups.add("dates")  # a date field / calendar: set_date sets it in one call
+        if "sheets" in groups or self.state.form or "🔲" in view:
+            groups.add("keys")  # Ctrl+Z on a Sheet, Enter in a form, Escape for a pop-up
         if self.state.form or DROPDOWN_FIELD.search(view) or DROPDOWN_FIELD.search(self.state.elements or ""):
             groups.add("dropdowns")  # a dropdown or a form: select_option picks from it in one call
         return groups

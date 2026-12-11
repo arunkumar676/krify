@@ -128,9 +128,9 @@ TOOLS = [
     _tool("more_tools", "Add tools you need but don't have: forms (fill_form, batch), tabs (new/switch/close tab), sheets "
           "(sheet_query, read_cells, go_to_cell, type_here), mouse (hover, drag), look (inspect), lists (get_records), "
           "media (video, read_transcript), reading (read_article), login (saved_login), chatbot (ask_site_bot), dates "
-          "(set_date), dropdowns (select_option).",
+          "(set_date), dropdowns (select_option), keys (press_key, wait, reload).",
           {"group": {"type": "string", "enum": ["forms", "tabs", "sheets", "mouse", "look", "lists", "media", "reading",
-                                                "login", "chatbot", "dates", "dropdowns"]}}, ["group"]),
+                                                "login", "chatbot", "dates", "dropdowns", "keys"]}}, ["group"]),
     _tool("note", "Save a fact for later, e.g. 'Amazon: iPhone 16 128GB ₹69,900'.", {"text": TEXT}, ["text"]),
     _tool("done", "Task finished. summary = your answer to the user, in the answer format of the rules.",
           {"summary": TEXT}, ["summary"]),
@@ -144,7 +144,7 @@ TOOLS = [
 # more_tools. A group, once added, stays for the whole chat (a provider rejects a request whose history
 # calls a tool that isn't in the list). Fixed order, so a provider's prompt cache keeps working.
 TOOL_GROUPS = {
-    "basic": ["open_url", "go_back", "reload", "click", "type", "scroll", "press_key", "wait",
+    "basic": ["open_url", "go_back", "click", "type", "scroll",
               "read_text", "find_text", "find_elements", "plan", "note", "ask_user", "done", "more_tools"],
     "forms": ["fill_form", "batch"],
     "tabs": ["new_tab", "switch_tab", "close_tab"],
@@ -160,6 +160,9 @@ TOOL_GROUPS = {
     # The page has a dropdown / select / form (Agent.page_groups), or the task picks or filters (TASK_WORDS). Most pages
     # (YouTube, Google, articles) have none, and its tool + rules were ~1.3k characters in every request.
     "dropdowns": ["select_option"],
+    # A key press, waiting, reloading: a pop-up (Escape), a form (Enter), a Sheet (Ctrl+Z), or the task's words
+    # (Agent.page_groups, TASK_WORDS). Most steps never use them (~670 characters in every request).
+    "keys": ["press_key", "wait", "reload"],
 }
 GROUP_ORDER = list(TOOL_GROUPS)
 ALL_GROUPS = set(GROUP_ORDER)
@@ -190,6 +193,7 @@ TASK_WORDS = {
                         r"mon|tue|wed|thu|fri|sat|sun)\w*|this (weekend|week)|date|calendar|check-?in|check-?out|"
                         r"book(ing)?|flights?|trains?|hotels?)\b", re.I),
     "dropdowns": re.compile(r"\b(select|choose|pick|filter(ed)?|sort(ed)? by|sort|status|category|dropdown|option)\b", re.I),
+    "keys": re.compile(r"\b(press|keys?|keyboard|enter key|escape|esc|shortcut|ctrl|wait|reload|refresh)\b", re.I),
     "chatbot": re.compile(r"\b(chat ?bots?|(site'?s|their|its) (own )?(bot|assistant|chat)|live chat|support chat|"
                           r"ask (the|their|its) (bot|assistant|chat)|rufus|ask alexa)\b", re.I),
 }

@@ -83,7 +83,7 @@ for got, want, what in (
 if prompt.YOUTUBE in prompt.system_prompt({"basic"}, set()):
     problems.append("the YouTube rule is sent without its topic")
 
-if prompt.system_prompt(None) !=prompt.system_prompt({"basic", *OPTIONAL}, set(prompt.TOPICS)):
+if prompt.system_prompt(None) !=prompt.system_prompt({"basic", *OPTIONAL}, set(prompt.TOPICS) | set(prompt.VIEW_PARTS)):
     problems.append("system_prompt(None) differs from system_prompt(every group, every topic)")
 plain, everything = len(prompt.system_prompt({"basic"}, set())), len(prompt.system_prompt())
 if plain >= everything:

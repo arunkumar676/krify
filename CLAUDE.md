@@ -101,7 +101,14 @@ chatbot, dates, dropdowns – same names and order as `TOOL_GROUPS`) is sent exa
 `dropdowns` (`select_option` + the dropdown and filtered-list rules, ~1.3k characters) used to be basic; now
 `page_groups()` adds it when the view has a select/dropdown/combobox line, `(options: …)`, an open DROPDOWN LIST or a
 "Select …" clickable field (`DROPDOWN_FIELD` in `loop.py`), or a form – or the task's words do (select/choose/filter/sort…).
-A page without one (YouTube, Google, articles) sends ~8% fewer tokens per step; Amazon's "Search in" select still adds it. `system_prompt(groups)`
+A page without one (YouTube, Google, articles) sends ~8% fewer tokens per step; Amazon's "Search in" select still adds it.
+`keys` (`press_key`, `wait`, `reload`) is added the same way: a Sheet (the sheets rule says "the Ctrl+Z key", not the tool),
+a form, an open pop-up (🔲), or the task's words (press/escape/wait/reload…). Parts of the page-format text and of Safety are
+**view parts** (`VIEW_PARTS` / `VIEW_WORDS` in `prompt.py`): the 🔲 pop-up line and the ▸ list-item / table-row line
+(`page_format(topics)`) and Safety's sign-in rule (in `rules()`) are sent once a page view shows one (a pop-up, a list item,
+a password box / login wall / OTP) or – for sign-in – the task says so (`SIGNIN_TASK`). They live in `Agent.topics` like a
+topic (chosen by `page_topics`/`task_topics`, kept for the task), but are not `TOPICS`. The smallest system prompt went from
+~6.8k to ~4k characters. `system_prompt(groups)`
 takes `Agent.tool_groups` (`None` = every block) and `Agent.refresh_system()` rebuilds `messages[0]` whenever
 `tool_groups` changes (in `run()`, when `page_groups()` adds one, and in `more_tools`) – the tool list changes at
 the same moment, so no extra prompt-cache miss. A rule must never name a tool that isn't sent: put a sentence that
@@ -515,7 +522,10 @@ page) while the AI spent 15 steps on the "From" field – and in the re-run the 
 told), no personal details (`PERSONAL`: e-mail, phone/card number), not a form or Sheet (`task_groups`). Then
 `Agent.ask_bot_first` puts "Can you help me with this: <planner goal>" to the bot through `do_action` (element check,
 Allow/Block: "buy…" asks first) and adds the reply (`BOT_FIRST`) or why it failed (`BOT_FIRST_FAILED`) with a fresh page
-view before the AI's next request. Not when the plan's first step opens another site (`plan_leaves_site`: the IRCTC run started on Amazon, the plan said "Open IRCTC…", and Alexa was asked about trains – its refusal made the next request too big for Groq). Replays `bot_first`, `bot_first_blocked`, `bot_first_wrong_site`. **A conversation, not one question:**
+view before the AI's next request. Not for a plain search / sort / filter (`SIMPLE_TASK` without `NOT_SIMPLE` words such as flights/book/order/track: on
+Amazon, asking Alexa first about "search wireless mouse, sort by price" cost a step and made the next request too big for
+Groq; replay `bot_not_for_search`). No chat-bot note either when Krify went on to another page and its answer has no
+number only the bot gave (replay `bot_note_not_after_site`). Not when the plan's first step opens another site (`plan_leaves_site`: the IRCTC run started on Amazon, the plan said "Open IRCTC…", and Alexa was asked about trains – its refusal made the next request too big for Groq). Replays `bot_first`, `bot_first_blocked`, `bot_first_wrong_site`. **A conversation, not one question:**
 6Eskai's real first reply was "Sure — just need the return date (or One-way only)" with a "One-way only" button, and nothing
 told the AI to answer the bot. Now `Agent.bot_conversation` answers it in code: when `bot_asks()` (reply buttons, a question,
 "just need…"), one small tool-less AI call (`BOT_ANSWER_PROMPT`, labelled `bot_reply` in the LLM report) picks the answer

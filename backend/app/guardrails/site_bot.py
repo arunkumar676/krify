@@ -29,6 +29,12 @@ PERSONAL = re.compile(r"[\w.+-]+@[\w-]+\.\w|\d[\d -]{8,}\d")
 # The plan starts by going to a site: if that isn't the site open now, its bot is the wrong one to ask (real run: the tab
 # was on Amazon, the plan said "Open IRCTC…", and Amazon's Alexa was asked about trains – it said it can't help, and
 # its reply made the next request too big for Groq's 8k limit).
+# A plain search / sort / filter on the site ("search for wireless mouse, sort by price"): Krify does that itself in one or
+# two steps. Asking Amazon's Alexa first cost a step and made the next request too big for Groq (real run). Not for
+# bookings, orders or account matters – what the bot-first rule is for (IndiGo's 6Eskai found the flights).
+SIMPLE_TASK = re.compile(r"\b(search|look (up|for)|find|sort|filter|show me|open)\b", re.I)
+NOT_SIMPLE = re.compile(r"\b(flights?|trains?|bus(es)?|hotels?|rooms?|book\w*|tickets?|orders?|cancel\w*|refund\w*|returns?|"
+                        r"track\w*|account|subscri\w*|deliver\w*|pnr|status|complain\w*|help)\b", re.I)
 OPENS = re.compile(r"^\s*(open|go to|visit|navigate to|launch|head to)\b", re.I)
 NOT_A_NAME = {"open", "visit", "launch", "navigate", "head", "the", "and", "site", "website", "page", "home", "homepage",
               "official", "app", "web", "online", "reliable", "search", "find", "www", "com", "org", "net"}
@@ -91,7 +97,7 @@ def bot_first_args(state, task_groups):
     task = state.task_text or ""
     if not line or QUESTION.search(task) or PERSONAL.search(task) or {"chatbot", "forms", "sheets"} & set(task_groups):
         return None
-    if plan_leaves_site(state):
+    if plan_leaves_site(state) or (SIMPLE_TASK.search(task) and not NOT_SIMPLE.search(task)):
         return None
     goal = (state.goal or task).strip().rstrip(".")
     args = {"question": f"Can you help me with this: {goal}"}
