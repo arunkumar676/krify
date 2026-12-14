@@ -107,8 +107,10 @@ a form, an open pop-up (🔲), or the task's words (press/escape/wait/reload…)
 **view parts** (`VIEW_PARTS` / `VIEW_WORDS` in `prompt.py`): the 🔲 pop-up line and the ▸ list-item / table-row line
 (`page_format(topics)`) and Safety's sign-in rule (in `rules()`) are sent once a page view shows one (a pop-up, a list item,
 a password box / login wall / OTP) or – for sign-in – the task says so (`SIGNIN_TASK`). They live in `Agent.topics` like a
-topic (chosen by `page_topics`/`task_topics`, kept for the task), but are not `TOPICS`. The smallest system prompt went from
-~6.8k to ~4k characters. `system_prompt(groups)`
+topic (chosen by `page_topics`/`task_topics`, kept for the task), but are not `TOPICS`. The rest of the page-view key works the
+same way: `LEGEND` / `LEGEND_WORDS` – one entry per mark (SUMMARY, (options: …), menu▸, hover, submit, disabled, ad, "→", hint,
+"(+N more here)", off-screen…), sent once a view shows that mark (merged into `VIEW_PARTS` / `VIEW_WORDS`); `PAGE_FORMAT` keeps
+only the always-needed lines. The smallest system prompt went from ~6.8k to ~3.1k characters. `system_prompt(groups)`
 takes `Agent.tool_groups` (`None` = every block) and `Agent.refresh_system()` rebuilds `messages[0]` whenever
 `tool_groups` changes (in `run()`, when `page_groups()` adds one, and in `more_tools`) – the tool list changes at
 the same moment, so no extra prompt-cache miss. A rule must never name a tool that isn't sent: put a sentence that

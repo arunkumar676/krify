@@ -114,11 +114,49 @@ SAFETY = """Safety:
 
 # How to read the structured page view (context/pageview.py) – only sent when it's switched on.
 PAGE_FORMAT = """Page view (top to bottom, left to right):
-- PAGE = type, heading, result count, scroll, focus. SUMMARY = the site's description. FACTS = facts the site publishes (page text wins if they differ).
-- ┌ = page parts in screen order (TOP BAR, NAV, SIDEBAR, MAIN, RIGHT COLUMN, FLOATING, EMBEDDED PAGE, FOOTER); ## = sections. Lines without [n] = the page's own text (### smaller headings; image "…" = a picture's name). "(N below the screen …)" = a part left as one line: scroll there or find_elements.
-- [n] role "label" = "value" (states); no value = empty. A "clickable" form field is usually a dropdown; (options: …) = its real choices.
-- States: menu▸/dialog▸/picker▸/submenu▸ = opens one (… open = open now); hover = shows on mouse-over; submit = sends its form; disabled = not usable yet (often a required field is missing); invalid = fix it; no "checked" = not ticked. of: … = what a vague/repeated button belongs to. ad = advert: skip for "the first result". "(72)" after a link = its count. "→ …" = where a link goes. "· hint:" = the field's label (field: …) / error (error: …).
-- "(+N more here …)" = left out: scroll or find_elements. "-- below the screen --" = off screen (clicking still works)."""
+- PAGE = type, heading, result count, scroll, focus.
+- ┌ = page parts in screen order (TOP BAR, NAV, SIDEBAR, MAIN, RIGHT COLUMN, FLOATING, EMBEDDED PAGE, FOOTER); ## = sections. Lines without [n] = the page's own text (### smaller headings; image "…" = a picture's name).
+- [n] role "label" = "value" (states); no value = empty."""
+
+# The key to the page view's other marks, one entry per mark, sent once a page view shows it (VIEW_WORDS, like
+# VIEW_PARTS; kept for the rest of the task). (where, text): "head" after the PAGE line, "element" after the
+# element line, "state" joined into one States line, "tail" at the end. Most pages show only some of them.
+LEGEND = {
+    "summary": ("head", "- SUMMARY = the site's description. FACTS = facts the site publishes (page text wins if they differ)."),
+    "options": ("element", '- A "clickable" form field is usually a dropdown; (options: …) = its real choices.'),
+    "opens": ("state", "menu▸/dialog▸/picker▸/submenu▸ = opens one (… open = open now)"),
+    "hover": ("state", "hover = shows on mouse-over"),
+    "submit": ("state", "submit = sends its form"),
+    "disabled": ("state", "disabled = not usable yet (often a required field is missing)"),
+    "invalid": ("state", "invalid = fix it"),
+    "checkbox": ("state", 'no "checked" = not ticked'),
+    "of": ("state", "of: … = what a vague/repeated button belongs to"),
+    "ad": ("state", 'ad = advert: skip for "the first result"'),
+    "count": ("state", '"(72)" after a link = its count'),
+    "dest": ("state", '"→ …" = where a link goes'),
+    "hint": ("state", "\"· hint:\" = the field's label (field: …) / error (error: …)"),
+    "more_here": ("tail", '- "(+N more here …)" = left out: scroll or find_elements.'),
+    "offscreen": ("tail", '- "-- below the screen --" = off screen (clicking still works). "(N below the screen …)" = a part '
+                          'left as one line: scroll there or find_elements.'),
+}
+_STATE = r"[(,] ?{}[,)]"  # a word in an element's (states)
+LEGEND_WORDS = {
+    "summary": re.compile(r"^(SUMMARY|FACTS)  ", re.M),
+    "options": re.compile(r'\(options: |\bclickable "'),
+    "opens": re.compile(r"▸[,)]|\w open[,)]"),
+    "hover": re.compile(_STATE.format("hover")),
+    "submit": re.compile(_STATE.format("submit")),
+    "disabled": re.compile(_STATE.format("disabled")),
+    "invalid": re.compile(_STATE.format("invalid")),
+    "checkbox": re.compile(r"\] (checkbox|radio|switch)\b"),
+    "of": re.compile(r"[(,] ?of: "),
+    "ad": re.compile(_STATE.format("ad")),
+    "count": re.compile(_STATE.format(r"\d[\d.,]*[kKmM+]?")),
+    "dest": re.compile(r" → "),
+    "hint": re.compile(r" · hint: "),
+    "more_here": re.compile(r"\(\+\d+ more here"),
+    "offscreen": re.compile(r"-- (below|above) the screen --|-- off to the side --|\d+ (below|above) the screen"),
+}
 
 # Lines about parts many pages don't have: sent once a page view shows one (page_topics; like a topic, kept for the
 # rest of the task). They sit in PAGE_FORMAT, not in the Facts section, so they are not TOPICS.
@@ -134,7 +172,9 @@ VIEW_WORDS = {
     # A login wall, a password box, or a page that asks to sign in / for an OTP.
     "signin": re.compile(r"🔒 LOGIN WALL|\binput password\b|\(password\b|"
                          r"\b(sign|log) ?in to (continue|view|proceed)|\b(otp|captcha|one[- ]time password)\b", re.I),
+    **LEGEND_WORDS,
 }
+VIEW_PARTS.update({key: text for key, (_, text) in LEGEND.items()})  # every view part, for system_prompt(None) checks
 # The task's words that need the sign-in rule from the start (VIEW_WORDS find it on the page).
 SIGNIN_TASK = re.compile(r"\b(sign|log) ?(in|on)\b|\blogin\b|\bmy (account|orders?|profile|bookings?)\b|\bpassword\b", re.I)
 
@@ -201,14 +241,16 @@ def page_topics(view, shortcuts=False):
 
 
 def page_format(topics=None):
-    """How to read the page view: the always-sent lines, plus the VIEW_PARTS lines the pages so far needed (None = all),
-    in their old places (pop-ups after the first line, list items before the last)."""
+    """How to read the page view: the always-sent lines, plus the VIEW_PARTS / LEGEND lines the pages so far needed
+    (None = all), in their old places (pop-ups after the PAGE line, list items before the end)."""
+    def has(key):
+        return topics is None or key in topics
     lines = PAGE_FORMAT.split("\n")
-    if topics is None or "popups" in topics:
-        lines.insert(2, VIEW_PARTS["popups"])
-    if topics is None or "items" in topics:
-        lines.insert(len(lines) - 1, VIEW_PARTS["items"])
-    return "\n".join(lines)
+    part = {where: [text for key, (w, text) in LEGEND.items() if w == where and has(key)] for where in ("head", "element", "state", "tail")}
+    states = [f"- States: {'; '.join(part['state'])}."] if part["state"] else []
+    popups = [VIEW_PARTS["popups"]] if has("popups") else []
+    items = [VIEW_PARTS["items"]] if has("items") else []
+    return "\n".join(lines[:2] + part["head"] + popups + lines[2:] + part["element"] + states + items + part["tail"])
 
 
 def rules(groups=None, topics=None):
