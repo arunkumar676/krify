@@ -172,7 +172,28 @@ def tools_for(groups):
     """The tool definitions of these groups, in the fixed order (every tool is in exactly one group)."""
     names = [name for group in GROUP_ORDER if group in groups for name in TOOL_GROUPS[group]]
     by_name = {t["function"]["name"]: t for t in TOOLS}
+    if not {"sheets", "mouse"} & set(groups):
+        by_name["click"] = CLICK_BASIC  # cell / button / count are only named by the sheets and mouse rules
+    by_name["more_tools"] = more_tools([g for g in GROUP_ORDER if g != "basic" and g not in groups])
     return [by_name[name] for name in names if name in by_name]
+
+
+# click without its Sheets-cell and right/double-click options (~150 characters less in every request).
+CLICK_BASIC = _tool("click", "Click an element; give its label. real=true: the real mouse.",
+                    {"element": ELEMENT, "label": LABEL, "real": {"type": "boolean"}})
+# What each group adds, for more_tools (only the groups not sent yet are listed).
+GROUP_HINTS = {"forms": "fill_form batch", "tabs": "new/switch/close tab", "sheets": "Google Sheets", "mouse": "hover drag",
+               "look": "inspect screenshot", "lists": "get_records", "media": "video read_transcript",
+               "reading": "read_article", "login": "saved_login", "chatbot": "ask_site_bot", "dates": "set_date",
+               "dropdowns": "select_option", "keys": "press_key wait reload"}
+
+
+def more_tools(missing):
+    """more_tools listing only the groups not sent yet (the list changes only when the tool list does). No enum: the
+    names are in the description once, and loop.py answers an unknown group with the list."""
+    missing = missing or [g for g in GROUP_ORDER if g != "basic"]
+    return _tool("more_tools", "Add a tool group: " + ", ".join(f"{g} ({GROUP_HINTS[g]})" for g in missing) + ".",
+                 {"group": TEXT}, ["group"])
 
 
 # Words in the task that surely need a group – a free backup for the cheap gate model's choice.

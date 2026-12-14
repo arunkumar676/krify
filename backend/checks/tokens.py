@@ -14,10 +14,16 @@ import sys
 
 from checks import replay  # patches the model client before the agent is imported
 
-from app.tools.schemas import TOOLS
+from app.tools.schemas import TOOL_GROUPS, tools_for
 
 CHARS_PER_TOKEN = 4.2  # measured on real requests (3.8–4.8 depending on the model)
-TOOL_CHARS = {t["function"]["name"]: len(json.dumps(t, ensure_ascii=False)) for t in TOOLS}
+
+
+def tool_chars(names):
+    """Size of the tool list the loop sent: rebuilt from its groups with tools_for, because a tool's definition can
+    depend on the other groups sent (click, more_tools)."""
+    groups = {g for g, tools in TOOL_GROUPS.items() if set(tools) & set(names)}
+    return sum(len(json.dumps(t, ensure_ascii=False)) for t in tools_for(groups) if t["function"]["name"] in names)
 COLUMNS = ("calls", "system", "tools", "older", "newest", "total")
 
 rows = {}  # scenario name -> the sums of COLUMNS
@@ -35,7 +41,7 @@ def collect(kind, data=None):
     sizes = {
         "calls": 1,
         "system": _chars(messages[0]),
-        "tools": sum(TOOL_CHARS.get(name, 0) for name in data["tools"]),
+        "tools": tool_chars(data["tools"]),
         "older": sum(_chars(m) for m in messages[1:-1]),
         "newest": _chars(messages[-1]) if len(messages) > 1 else 0,
     }

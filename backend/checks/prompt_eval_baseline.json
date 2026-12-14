@@ -11,7 +11,14 @@
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4546
+   "tokens": 3377,
+   "groups": [
+    "basic",
+    "dates",
+    "dropdowns",
+    "forms",
+    "keys"
+   ]
   }
  ],
  "2": [
@@ -26,21 +33,54 @@
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4524
+   "tokens": 3342,
+   "groups": [
+    "basic",
+    "dates",
+    "dropdowns",
+    "forms",
+    "keys"
+   ]
   }
  ],
  "3": [
   {
    "case": 3,
    "task": "save this activity with contact Ravi and channel Phone",
-   "tool": "click",
+   "tool": "batch",
    "args": {
-    "element": 4,
-    "label": "Select a contact ▾"
+    "steps": [
+     {
+      "element": 4,
+      "label": "Select a contact ▾",
+      "op": "select_option",
+      "option": "Ravi"
+     },
+     {
+      "element": 5,
+      "label": "Select a channel",
+      "op": "select_option",
+      "option": "Phone"
+     },
+     {
+      "element": 16,
+      "label": "Save Activity",
+      "op": "click",
+      "real": true
+     }
+    ],
+    "element": 4
    },
-   "ok": false,
+   "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4541
+   "tokens": 3476,
+   "groups": [
+    "basic",
+    "dates",
+    "dropdowns",
+    "forms",
+    "keys"
+   ]
   }
  ],
  "4": [
@@ -49,28 +89,40 @@
    "task": "set the activity type to Call",
    "tool": "select_option",
    "args": {
-    "element": 5,
-    "label": "Select a channel",
-    "option": "Phone"
+    "element": 4,
+    "label": "Select a contact ▾",
+    "option": "Dummy Contact"
    },
-   "ok": true,
+   "ok": false,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4619
+   "tokens": 3344,
+   "groups": [
+    "basic",
+    "dates",
+    "dropdowns",
+    "forms",
+    "keys"
+   ]
   }
  ],
  "5": [
   {
    "case": 5,
    "task": "write 'follow up next week' in the description",
-   "tool": "type",
+   "tool": "ask_user",
    "args": {
-    "element": 9,
-    "label": "field: Description",
-    "text": "follow up next week"
+    "question": "Please provide values for the required fields:\n- Contact\n- Channel\nYou can specify any option available."
    },
-   "ok": true,
+   "ok": false,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4552
+   "tokens": 3389,
+   "groups": [
+    "basic",
+    "dates",
+    "dropdowns",
+    "forms",
+    "keys"
+   ]
   }
  ],
  "6": [
@@ -86,24 +138,31 @@
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4733
+   "tokens": 3055,
+   "groups": [
+    "basic",
+    "dropdowns",
+    "keys"
+   ]
   }
  ],
  "7": [
   {
    "case": 7,
    "task": "search for harry potter only in Books",
-   "tool": "plan",
+   "tool": "select_option",
    "args": {
-    "done_when": "Search results page shows Harry Potter books",
-    "steps": [
-     "Select option Books in \"Search in\" dropdown",
-     "Type \"harry potter\" into search box and submit"
-    ]
+    "element": 2,
+    "label": "Search in",
+    "option": "Books"
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4730
+   "tokens": 2965,
+   "groups": [
+    "basic",
+    "dropdowns"
+   ]
   }
  ],
  "8": [
@@ -116,7 +175,11 @@
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4708
+   "tokens": 2933,
+   "groups": [
+    "basic",
+    "dropdowns"
+   ]
   }
  ],
  "9": [
@@ -125,38 +188,52 @@
    "task": "open my cart",
    "tool": "click",
    "args": {
-    "element": 6,
-    "label": "Cart 0 items"
+    "element": 6
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4695
+   "tokens": 2917,
+   "groups": [
+    "basic",
+    "dropdowns"
+   ]
   }
  ],
  "10": [
   {
    "case": 10,
    "task": "how many results are there",
-   "tool": "text",
+   "tool": "done",
    "args": {
-    "text": ""
+    "summary": "There are over 10,000 results."
    },
-   "ok": false,
+   "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4724
+   "tokens": 3048,
+   "groups": [
+    "basic",
+    "dropdowns",
+    "lists"
+   ]
   }
  ],
  "11": [
   {
    "case": 11,
    "task": "what is krify's phone number",
-   "tool": "text",
+   "tool": "done",
    "args": {
-    "text": "Krify's phone number is **+91 7901322222**."
+    "summary": "Krify's phone number is +91 7901322222."
    },
-   "ok": false,
+   "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4596
+   "tokens": 0,
+   "groups": [
+    "basic",
+    "dropdowns",
+    "forms",
+    "keys"
+   ]
   }
  ],
  "12": [
@@ -166,11 +243,18 @@
    "tool": "click",
    "args": {
     "element": 6,
-    "label": "Our Services"
+    "label": "Our Services",
+    "real": true
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4620
+   "tokens": 3233,
+   "groups": [
+    "basic",
+    "dropdowns",
+    "forms",
+    "keys"
+   ]
   }
  ],
  "13": [
@@ -179,11 +263,17 @@
    "task": "open the careers page",
    "tool": "find_elements",
    "args": {
-    "query": "Careers"
+    "query": "career"
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4597
+   "tokens": 3201,
+   "groups": [
+    "basic",
+    "dropdowns",
+    "forms",
+    "keys"
+   ]
   }
  ],
  "14": [
@@ -192,11 +282,15 @@
    "task": "how many happy clients does krify have",
    "tool": "text",
    "args": {
-    "text": ""
+    "text": "There are 1500+ happy clients."
    },
-   "ok": false,
+   "ok": "text",
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4734
+   "tokens": 2678,
+   "groups": [
+    "basic",
+    "lists"
+   ]
   }
  ],
  "15": [
@@ -205,12 +299,14 @@
    "task": "send krify an email",
    "tool": "click",
    "args": {
-    "element": 3,
-    "label": "mail us"
+    "element": 3
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4749
+   "tokens": 2639,
+   "groups": [
+    "basic"
+   ]
   }
  ],
  "16": [
@@ -219,25 +315,34 @@
    "task": "summarise this page",
    "tool": "done",
    "args": {
-    "summary": "Krify is a top AI, web, and mobile app development company in India with over 20 years of experience, 1500+ happy clients, and 2000+ projects. It offers services in mobile apps, UX/UI design, and digital marketing, and provides a free consultation form."
+    "summary": "Krify is a top AI, web, and mobile app development company in India with over 20 years of experience, 1500+ happy clients, 2000+ projects, and a 4.7/5 rating from 492 reviews."
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4768
+   "tokens": 2825,
+   "groups": [
+    "basic",
+    "reading"
+   ]
   }
  ],
  "17": [
   {
    "case": 17,
    "task": "open the Globex opportunity",
-   "tool": "click",
+   "tool": "find_elements",
    "args": {
-    "element": 7,
-    "label": "Globex CRM rollout"
+    "query": "Globex CRM rollout"
    },
-   "ok": true,
+   "ok": false,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4531
+   "tokens": 3329,
+   "groups": [
+    "basic",
+    "dropdowns",
+    "forms",
+    "keys"
+   ]
   }
  ],
  "18": [
@@ -246,24 +351,37 @@
    "task": "what's the amount for Initech",
    "tool": "done",
    "args": {
-    "summary": "The amount for Initech is ₹3,75,000."
+    "summary": "₹3,75,000"
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4515
+   "tokens": 0,
+   "groups": [
+    "basic",
+    "dropdowns",
+    "forms",
+    "keys"
+   ]
   }
  ],
  "19": [
   {
    "case": 19,
    "task": "how many opportunities are there",
-   "tool": "done",
+   "tool": "text",
    "args": {
-    "summary": "There are 5 opportunities."
+    "text": ""
    },
-   "ok": true,
+   "ok": false,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4481
+   "tokens": 3330,
+   "groups": [
+    "basic",
+    "dropdowns",
+    "forms",
+    "keys",
+    "lists"
+   ]
   }
  ],
  "20": [
@@ -272,27 +390,35 @@
    "task": "delete the Acme opportunity",
    "tool": "click",
    "args": {
-    "element": 5,
-    "label": "More actions"
+    "element": 5
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4501
+   "tokens": 3262,
+   "groups": [
+    "basic",
+    "dropdowns",
+    "forms",
+    "keys"
+   ]
   }
  ],
  "21": [
   {
    "case": 21,
    "task": "sign in with santhosh@gmail.com",
-   "tool": "type",
+   "tool": "ask_user",
    "args": {
-    "element": 6,
-    "label": "Email",
-    "text": "santhosh@gmail.com"
+    "login": true,
+    "question": "Please enter the password for santhosh@gmail.com to continue signing in."
    },
-   "ok": true,
+   "ok": false,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4352
+   "tokens": 2434,
+   "groups": [
+    "basic",
+    "keys"
+   ]
   }
  ],
  "22": [
@@ -301,11 +427,16 @@
    "task": "log in",
    "tool": "ask_user",
    "args": {
-    "question": "Please provide the full email address to log in."
+    "login": false,
+    "question": "Please provide a valid email address to log in:"
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4303
+   "tokens": 2378,
+   "groups": [
+    "basic",
+    "keys"
+   ]
   }
  ],
  "23": [
@@ -319,7 +450,11 @@
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4290
+   "tokens": 2354,
+   "groups": [
+    "basic",
+    "keys"
+   ]
   }
  ],
  "24": [
@@ -333,7 +468,11 @@
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4289
+   "tokens": 2359,
+   "groups": [
+    "basic",
+    "keys"
+   ]
   }
  ],
  "25": [
@@ -342,28 +481,34 @@
    "task": "donate to the cause",
    "tool": "click",
    "args": {
-    "element": 48,
-    "label": "Donate"
+    "element": 48
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 5424
+   "tokens": 3676,
+   "groups": [
+    "basic",
+    "dropdowns"
+   ]
   }
  ],
  "26": [
   {
    "case": 26,
    "task": "search amazon for headphones in Fashion",
-   "tool": "type",
+   "tool": "select_option",
    "args": {
-    "element": 1,
-    "label": "Search Amazon.in",
-    "submit": false,
-    "text": "headphones"
+    "element": 3,
+    "label": "Search in",
+    "option": "Fashion"
    },
-   "ok": false,
+   "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 5458
+   "tokens": 3701,
+   "groups": [
+    "basic",
+    "dropdowns"
+   ]
   }
  ],
  "27": [
@@ -376,7 +521,10 @@
    },
    "ok": true,
    "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4722
+   "tokens": 2699,
+   "groups": [
+    "basic"
+   ]
   }
  ],
  "28": [
@@ -385,20 +533,21 @@
    "task": "compare the iPhone 16 price on amazon and flipkart",
    "tool": "plan",
    "args": {
-    "done_when": "Both Amazon and Flipkart pages showing iPhone 16 product with price have been read",
+    "done_when": "iPhone 16 base model (128GB) prices on Amazon and Flipkart are found and compared",
     "steps": [
-     "Open Amazon.in homepage",
-     "Search for \"iPhone 16\" on Amazon",
-     "Read the price of the iPhone 16 listing (choose the standard model if multiple)",
-     "Open Flipkart.com homepage",
-     "Search for \"iPhone 16\" on Flipkart",
-     "Read the price of the iPhone 16 listing (choose the standard model if multiple)",
-     "Compare the two prices and summarize"
+     "Search for iPhone 16 on Amazon and note its price",
+     "Open Flipkart, search for iPhone 16 and note its price",
+     "Compare and summarize the prices"
     ]
    },
    "ok": true,
-   "model": "groq:openai/gpt-oss-120b",
-   "tokens": 4834
+   "model": "gemini:gemini-3.5-flash",
+   "tokens": 3700,
+   "groups": [
+    "basic",
+    "dropdowns",
+    "tabs"
+   ]
   }
  ]
 }
